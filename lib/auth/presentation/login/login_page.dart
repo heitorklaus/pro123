@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:flutter_modular/flutter_modular.dart';
@@ -21,11 +22,14 @@ class LoginPage extends StatefulWidget {
   State<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage> {
+class _LoginPageState extends State<LoginPage>
+    with SingleTickerProviderStateMixin {
   final controller = Modular.get<LoginStore>();
 
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+
+  late final AnimationController _tunnelController;
 
   bool _isDevToolsExpanded = false;
   bool _isQuickLoading = false;
@@ -36,10 +40,19 @@ class _LoginPageState extends State<LoginPage> {
     // Preenche se já houver salvo no controller
     _emailCtrl.text = controller.email;
     _passwordCtrl.text = controller.password;
+
+    _tunnelController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 14),
+    );
+    if (!kIsWeb) {
+      _tunnelController.repeat();
+    }
   }
 
   @override
   void dispose() {
+    _tunnelController.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
@@ -264,23 +277,38 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final isWidescreen = size.width >= 1080;
+    const isNativeApp = !kIsWeb;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF060B17),
+      backgroundColor:
+          isNativeApp ? const Color(0xFF040C1E) : const Color(0xFF060B17),
       body: Stack(
         children: [
-          // ── FUNDO CIBERNÉTICO COM GRADE E GLOWS NEON ──
+          // ── FUNDO (TÚNEL QUÂNTICO DE DADOS NO APP / GRADE CIBERNÉTICA NA WEB) ──
           Positioned.fill(
-            child: CustomPaint(
-              painter: _LoginCyberGridPainter(),
-            ),
+            child: isNativeApp
+                ? RepaintBoundary(
+                    child: AnimatedBuilder(
+                      animation: _tunnelController,
+                      builder: (_, __) => CustomPaint(
+                        painter: _QuantumTunnelBackgroundPainter(
+                          progress: _tunnelController.value,
+                        ),
+                      ),
+                    ),
+                  )
+                : CustomPaint(
+                    painter: const _LoginCyberGridPainter(),
+                  ),
           ),
 
           // ── CONTEÚDO PRINCIPAL ──
           SafeArea(
-            child: isWidescreen
-                ? _buildDesktopLayout(size)
-                : _buildResponsiveLayout(size),
+            child: isNativeApp
+                ? _buildNativeAppLayout(size)
+                : (isWidescreen
+                    ? _buildDesktopLayout(size)
+                    : _buildResponsiveLayout(size)),
           ),
 
           // ── JANELA FLUTUANTE MINIMIZÁVEL DE FERRAMENTAS DEV ──
@@ -504,7 +532,69 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // LAYOUT RESPONSIVO (TABLETS E MOBILE)
+  // LAYOUT EXCLUSIVO DO APP (iOS / ANDROID) — CENTRALIZADO, GLASS + FLARE
+  // ─────────────────────────────────────────────────────────────────────────
+  Widget _buildNativeAppLayout(Size size) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(22, 16, 22, 64),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: math.max(0, constraints.maxHeight - 80),
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Card de Login translúcido com flare animado no topo
+                    _buildLoginCard(isNativeApp: true),
+                    const SizedBox(height: 22),
+
+                    // Headline institucional
+                    Text(
+                      'Propostas que impressionam. Gestão que pensa com você.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.outfit(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        height: 1.22,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black.withValues(alpha: 0.28),
+                            blurRadius: 12,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Vendas, clientes, propostas e inteligência artificial em um só lugar.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.inter(
+                        fontSize: 13.5,
+                        color: const Color(0xFFDBEAFE),
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // LAYOUT RESPONSIVO (TABLETS E MOBILE — WEB)
   // ─────────────────────────────────────────────────────────────────────────
   Widget _buildResponsiveLayout(Size size) {
     return SingleChildScrollView(
@@ -722,36 +812,18 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // CARD BRANCO DE LOGIN (LADO DIREITO)
+  // CARD BRANCO DE LOGIN (LADO DIREITO NA WEB / TRANSLÚCIDO COM FLARE NO APP)
   // ─────────────────────────────────────────────────────────────────────────
-  Widget _buildLoginCard() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.45),
-            blurRadius: 48,
-            offset: const Offset(0, 20),
-          ),
-          BoxShadow(
-            color: const Color(0xFF00E5FF).withValues(alpha: 0.12),
-            blurRadius: 30,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 38),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Logo TAOS CRM no topo do Card Branco
-          Center(
-            child: _buildBrandLogo(isDarkBackground: false),
-          ),
-          const SizedBox(height: 18),
+  Widget _buildLoginCard({bool isNativeApp = false}) {
+    final cardContent = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Logo TAOS CRM no topo do Card Branco
+        Center(
+          child: _buildBrandLogo(isDarkBackground: false),
+        ),
+        const SizedBox(height: 18),
 
           // Título e Subtítulo do Card
           Text(
@@ -1120,7 +1192,50 @@ class _LoginPageState extends State<LoginPage> {
             },
           ),
         ],
+      );
+
+    if (!isNativeApp) {
+      return Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(28),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.45),
+              blurRadius: 48,
+              offset: const Offset(0, 20),
+            ),
+            BoxShadow(
+              color: const Color(0xFF00E5FF).withValues(alpha: 0.12),
+              blurRadius: 30,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 38),
+        child: cardContent,
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.36),
+            blurRadius: 42,
+            offset: const Offset(0, 18),
+          ),
+          BoxShadow(
+            color: const Color(0xFF00E5FF).withValues(alpha: 0.12),
+            blurRadius: 28,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
+      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 30),
+      child: cardContent,
     );
   }
 
@@ -1356,6 +1471,8 @@ class _LoginPageState extends State<LoginPage> {
 // PINTURA DO FUNDO CIBERNÉTICO (GRADE SUAVE E GLOWS NEON)
 // ─────────────────────────────────────────────────────────────────────────
 class _LoginCyberGridPainter extends CustomPainter {
+  const _LoginCyberGridPainter();
+
   @override
   void paint(Canvas canvas, Size size) {
     // 1. Fundo Gradiente Espacial Profundo
@@ -1633,4 +1750,377 @@ class _HolographicPortalPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// FUNDO DE TÚNEL DE DADOS QUÂNTICOS + CAMADA FIXA TECNOLÓGICA (EXCLUSIVO APP)
+// ─────────────────────────────────────────────────────────────────────────
+class _QuantumTunnelBackgroundPainter extends CustomPainter {
+  final double progress;
+
+  const _QuantumTunnelBackgroundPainter({required this.progress});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final fullRect = Offset.zero & size;
+    // Ponto de fuga centralizado atrás da caixa de login
+    final center = Offset(size.width * 0.50, size.height * 0.44);
+    final maxRadius = math.sqrt(
+      size.width * size.width + size.height * size.height,
+    ) * 0.68;
+
+    // 1. Degradê vertical discreto de baixo para cima em tons de azul um pouco mais claros
+    final bgPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
+        colors: [
+          Color(0xFF071430), // Base: azul marinho escuro
+          Color(0xFF0D2554), // Meio: azul cobalto profundo
+          Color(0xFF133678), // Topo: azul safira discreto (um pouco mais escuro)
+        ],
+        stops: [0.0, 0.52, 1.0],
+      ).createShader(fullRect);
+    canvas.drawRect(fullRect, bgPaint);
+
+    // Aplica leve transparência (~48%) sobre toda a camada de túnel + tecnologia
+    canvas.saveLayer(
+      fullRect,
+      Paint()..color = const Color.fromRGBO(255, 255, 255, 0.48),
+    );
+
+    // 2. Brilho quântico sutil no ponto de fuga (centro do túnel)
+    final coreGlowPaint = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          const Color(0xFF00E5FF).withValues(alpha: 0.16),
+          const Color(0xFF38BDF8).withValues(alpha: 0.08),
+          Colors.transparent,
+        ],
+        stops: const [0.0, 0.45, 1.0],
+      ).createShader(
+        Rect.fromCircle(center: center, radius: size.width * 0.55),
+      );
+    canvas.drawCircle(center, size.width * 0.55, coreGlowPaint);
+
+    // 3. CAMADA FIXA TECNOLÓGICA (Circuitos PCB + Rede Neural + Ticks Orbitais)
+    _drawStaticTechBackdrop(canvas, size, center);
+
+    // 4. Linhas radiais de perspectiva com FADE RADIAL contínuo conforme se afastam do centro
+    final radialFadeShader = RadialGradient(
+      colors: [
+        const Color(0xFF00E5FF).withValues(alpha: 0.0),
+        const Color(0xFF38BDF8).withValues(alpha: 0.13),
+        const Color(0xFF0EA5E9).withValues(alpha: 0.055),
+        const Color(0xFF00E5FF).withValues(alpha: 0.0),
+      ],
+      stops: const [0.0, 0.18, 0.55, 0.92],
+    ).createShader(Rect.fromCircle(center: center, radius: maxRadius));
+
+    final radialFadeMinorShader = RadialGradient(
+      colors: [
+        const Color(0xFF00E5FF).withValues(alpha: 0.0),
+        const Color(0xFF38BDF8).withValues(alpha: 0.07),
+        const Color(0xFF0EA5E9).withValues(alpha: 0.025),
+        const Color(0xFF00E5FF).withValues(alpha: 0.0),
+      ],
+      stops: const [0.0, 0.18, 0.52, 0.86],
+    ).createShader(Rect.fromCircle(center: center, radius: maxRadius));
+
+    const rayCount = 24;
+    for (int i = 0; i < rayCount; i++) {
+      final angle = (i / rayCount) * math.pi * 2;
+      final cosA = math.cos(angle);
+      final sinA = math.sin(angle);
+      final start = Offset(center.dx + cosA * 14, center.dy + sinA * 14);
+      final end = Offset(
+        center.dx + cosA * maxRadius,
+        center.dy + sinA * maxRadius,
+      );
+
+      final isMajor = i % 3 == 0;
+      final rayPaint = Paint()
+        ..strokeWidth = isMajor ? 1.0 : 0.65
+        ..shader = isMajor ? radialFadeShader : radialFadeMinorShader;
+
+      canvas.drawLine(start, end, rayPaint);
+    }
+
+    // 5. Anéis concêntricos de profundidade: nascem suaves e VÃO SE APAGANDO EM FADE à medida que aumentam
+    const ringCount = 11;
+    for (int i = 0; i < ringCount; i++) {
+      final phase = (i / ringCount + progress) % 1.0;
+      final depth = math.pow(phase, 2.25).toDouble();
+      final rX = maxRadius * (0.04 + 0.96 * depth);
+      final rY = rX * 1.18;
+
+      // Nasce suavemente no centro e desvanece progressivamente em fade conforme aumenta
+      final fadeIn = (phase / 0.14).clamp(0.0, 1.0);
+      final progressiveFadeOut = math.pow(1.0 - phase, 1.85).toDouble();
+      final alpha = 0.18 * fadeIn * progressiveFadeOut;
+      if (alpha <= 0.004) continue;
+
+      final ringRect = Rect.fromCenter(
+        center: center,
+        width: rX * 2,
+        height: rY * 2,
+      );
+
+      final ringPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.75 + 0.65 * (1.0 - phase)
+        ..color = Color.lerp(
+          const Color(0xFF00E5FF),
+          const Color(0xFF38BDF8),
+          depth,
+        )!
+            .withValues(alpha: alpha);
+      canvas.drawOval(ringRect, ringPaint);
+
+      // Traços segmentados de dados nos anéis alternados (também em fade progressivo)
+      if (i % 2 == 0) {
+        final arcPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.35
+          ..strokeCap = StrokeCap.round
+          ..color = const Color(0xFF7DD3FC).withValues(alpha: alpha * 1.35);
+        final rotOffset = (i * 0.7) + (progress * math.pi * 0.35);
+        for (int s = 0; s < 4; s++) {
+          final startAngle = rotOffset + (s * math.pi / 2);
+          canvas.drawArc(ringRect, startAngle, 0.22, false, arcPaint);
+        }
+      }
+    }
+
+    // 6. Feixes e partículas de dados quânticos fluindo do fundo e apagando em fade ao expandir
+    const particleCount = 34;
+    for (int i = 0; i < particleCount; i++) {
+      final angle = i * 2.399963229728653;
+      final speedFactor = (i % 3 == 0) ? 2.0 : 1.0;
+      final seedOffset = ((i * 37) % 100) / 100.0;
+      final phase = (seedOffset + progress * speedFactor) % 1.0;
+
+      final headDepth = math.pow(phase, 2.4).toDouble();
+      final tailPhase = math.max(0.0, phase - 0.055);
+      final tailDepth = math.pow(tailPhase, 2.4).toDouble();
+
+      final rHead = maxRadius * (0.05 + 0.95 * headDepth);
+      final rTail = maxRadius * (0.05 + 0.95 * tailDepth);
+
+      final cosA = math.cos(angle);
+      final sinA = math.sin(angle);
+      final head = Offset(
+        center.dx + cosA * rHead,
+        center.dy + sinA * rHead * 1.15,
+      );
+      final tail = Offset(
+        center.dx + cosA * rTail,
+        center.dy + sinA * rTail * 1.15,
+      );
+
+      final fadeIn = (phase / 0.14).clamp(0.0, 1.0);
+      final progressiveFadeOut = math.pow(1.0 - phase, 1.55).toDouble();
+      final alpha = 0.36 * fadeIn * progressiveFadeOut;
+      if (alpha <= 0.008) continue;
+
+      final isCyan = i % 3 != 0;
+      final baseColor =
+          isCyan ? const Color(0xFF00E5FF) : const Color(0xFF93C5FD);
+
+      final streakPaint = Paint()
+        ..strokeWidth = 0.9 + 0.9 * (1.0 - phase)
+        ..strokeCap = StrokeCap.round
+        ..shader = LinearGradient(
+          colors: [
+            baseColor.withValues(alpha: 0.0),
+            baseColor.withValues(alpha: alpha),
+          ],
+        ).createShader(Rect.fromPoints(tail, head));
+      canvas.drawLine(tail, head, streakPaint);
+
+      final dotPaint = Paint()
+        ..color = Colors.white.withValues(alpha: (alpha * 1.15).clamp(0.0, 0.50));
+      canvas.drawCircle(head, 1.1 + 0.7 * (1.0 - phase), dotPaint);
+    }
+
+    canvas.restore();
+  }
+
+  /// Camada estática ligada à tecnologia: trilhas de microchip/circuito no topo
+  /// e base, malha hexagonal discreta e retículo HUD orbital fixo.
+  void _drawStaticTechBackdrop(Canvas canvas, Size size, Offset center) {
+    final w = size.width;
+    final h = size.height;
+
+    // A) Malha hexagonal tecnológica sutil no topo e na base
+    final hexPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = const Color(0xFF38BDF8).withValues(alpha: 0.065);
+
+    const hexR = 26.0;
+    final dx = hexR * 1.5;
+    final dy = hexR * math.sqrt(3);
+
+    void drawHex(Offset c) {
+      final path = Path();
+      for (int k = 0; k < 6; k++) {
+        final a = (math.pi / 3) * k;
+        final pt = Offset(c.dx + hexR * math.cos(a), c.dy + hexR * math.sin(a));
+        if (k == 0) {
+          path.moveTo(pt.dx, pt.dy);
+        } else {
+          path.lineTo(pt.dx, pt.dy);
+        }
+      }
+      path.close();
+      canvas.drawPath(path, hexPaint);
+    }
+
+    // Faixa superior e faixa inferior de hexágonos discretos
+    for (int col = 0; col * dx < w + hexR; col++) {
+      final x = col * dx;
+      final offsetY = (col % 2 == 0) ? 0.0 : dy / 2;
+      for (int row = 0; row < 4; row++) {
+        drawHex(Offset(x, row * dy + offsetY));
+      }
+      for (int row = 0; row < 4; row++) {
+        drawHex(Offset(x, h - row * dy - offsetY));
+      }
+    }
+
+    // B) Trilhas fixas de circuito PCB (ângulos de 45° + nós terminais)
+    final tracePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.15
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = const Color(0xFF00E5FF).withValues(alpha: 0.13);
+
+    final nodeRingPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = const Color(0xFF38BDF8).withValues(alpha: 0.24);
+
+    final nodeFillPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..color = const Color(0xFF00E5FF).withValues(alpha: 0.28);
+
+    void drawCircuitTrace(List<Offset> pts) {
+      if (pts.length < 2) return;
+      final p = Path()..moveTo(pts.first.dx, pts.first.dy);
+      for (int i = 1; i < pts.length; i++) {
+        p.lineTo(pts[i].dx, pts[i].dy);
+      }
+      canvas.drawPath(p, tracePaint);
+      // Terminal circular na ponta interna
+      final tip = pts.last;
+      canvas.drawCircle(tip, 3.2, nodeRingPaint);
+      canvas.drawCircle(tip, 1.4, nodeFillPaint);
+    }
+
+    // Circuitos no canto superior esquerdo
+    drawCircuitTrace([
+      Offset(0, h * 0.07),
+      Offset(w * 0.14, h * 0.07),
+      Offset(w * 0.22, h * 0.115),
+      Offset(w * 0.34, h * 0.115),
+    ]);
+    drawCircuitTrace([
+      Offset(0, h * 0.11),
+      Offset(w * 0.10, h * 0.11),
+      Offset(w * 0.16, h * 0.145),
+    ]);
+    drawCircuitTrace([
+      Offset(w * 0.18, 0),
+      Offset(w * 0.18, h * 0.045),
+      Offset(w * 0.25, h * 0.08),
+    ]);
+
+    // Circuitos no canto superior direito
+    drawCircuitTrace([
+      Offset(w, h * 0.065),
+      Offset(w * 0.84, h * 0.065),
+      Offset(w * 0.76, h * 0.11),
+      Offset(w * 0.65, h * 0.11),
+    ]);
+    drawCircuitTrace([
+      Offset(w, h * 0.105),
+      Offset(w * 0.88, h * 0.105),
+      Offset(w * 0.82, h * 0.14),
+    ]);
+    drawCircuitTrace([
+      Offset(w * 0.80, 0),
+      Offset(w * 0.80, h * 0.04),
+      Offset(w * 0.73, h * 0.078),
+    ]);
+
+    // Circuitos no canto inferior esquerdo
+    drawCircuitTrace([
+      Offset(0, h * 0.86),
+      Offset(w * 0.13, h * 0.86),
+      Offset(w * 0.21, h * 0.82),
+      Offset(w * 0.31, h * 0.82),
+    ]);
+    drawCircuitTrace([
+      Offset(0, h * 0.91),
+      Offset(w * 0.18, h * 0.91),
+      Offset(w * 0.25, h * 0.875),
+    ]);
+
+    // Circuitos no canto inferior direito
+    drawCircuitTrace([
+      Offset(w, h * 0.85),
+      Offset(w * 0.85, h * 0.85),
+      Offset(w * 0.77, h * 0.81),
+      Offset(w * 0.66, h * 0.81),
+    ]);
+    drawCircuitTrace([
+      Offset(w, h * 0.90),
+      Offset(w * 0.81, h * 0.90),
+      Offset(w * 0.74, h * 0.865),
+    ]);
+    drawCircuitTrace([
+      Offset(w * 0.84, h),
+      Offset(w * 0.84, h * 0.945),
+      Offset(w * 0.78, h * 0.915),
+    ]);
+
+    // C) Retículo HUD orbital fixo sutil (arcos de precisão tecnológica + ticks)
+    final hudRadius = w * 0.44;
+    final hudRect = Rect.fromCircle(center: center, radius: hudRadius);
+    final hudArcPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0
+      ..color = const Color(0xFF00E5FF).withValues(alpha: 0.10);
+
+    // 4 arcos fixos sutis nos quadrantes
+    canvas.drawArc(hudRect, -math.pi * 0.88, 0.34, false, hudArcPaint);
+    canvas.drawArc(hudRect, -math.pi * 0.22, 0.34, false, hudArcPaint);
+    canvas.drawArc(hudRect, math.pi * 0.12, 0.34, false, hudArcPaint);
+    canvas.drawArc(hudRect, math.pi * 0.78, 0.34, false, hudArcPaint);
+
+    // Pequenos ticks de precisão ao longo do círculo HUD fixo
+    final tickPaint = Paint()
+      ..strokeWidth = 1.0
+      ..color = const Color(0xFF7DD3FC).withValues(alpha: 0.12);
+    const tickCount = 36;
+    for (int i = 0; i < tickCount; i++) {
+      final a = (i / tickCount) * math.pi * 2;
+      final inner = hudRadius - (i % 3 == 0 ? 7.0 : 3.5);
+      final p1 = Offset(
+        center.dx + math.cos(a) * inner,
+        center.dy + math.sin(a) * inner,
+      );
+      final p2 = Offset(
+        center.dx + math.cos(a) * hudRadius,
+        center.dy + math.sin(a) * hudRadius,
+      );
+      canvas.drawLine(p1, p2, tickPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _QuantumTunnelBackgroundPainter oldDelegate) =>
+      oldDelegate.progress != progress;
 }

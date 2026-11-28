@@ -243,14 +243,17 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final isMobile = constraints.maxWidth < 720;
+        final pagePad = isMobile ? 14.0 : 24.0;
         return SizedBox(
           width: constraints.maxWidth,
           height: constraints.maxHeight,
           child: Column(
             children: [
-              // ── CABEÇALHO MASTER ───────────────────────────────────────────
+              // ── CABEÇALHO MASTER RESPONSIVO ────────────────────────────────
               Container(
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+                padding: EdgeInsets.fromLTRB(
+                    pagePad, isMobile ? 14 : 20, pagePad, 0),
                 decoration: BoxDecoration(
                   color: isDark ? const Color(0xFF0F172A) : Colors.white,
                   border: Border(
@@ -265,10 +268,11 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
-                          width: 44,
-                          height: 44,
+                          width: isMobile ? 40 : 44,
+                          height: isMobile ? 40 : 44,
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
                               colors: [Color(0xFF6366F1), Color(0xFF10B981)],
@@ -277,30 +281,32 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                             ),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.auto_graph_rounded,
                             color: Colors.white,
-                            size: 24,
+                            size: isMobile ? 21 : 24,
                           ),
                         ),
-                        const SizedBox(width: 14),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   Text(
                                     'Consumo de IA, Tokens & Grupos',
                                     style: GoogleFonts.outfit(
-                                      fontSize: 20,
+                                      fontSize: isMobile ? 17 : 20,
                                       fontWeight: FontWeight.bold,
                                       color: isDark
                                           ? Colors.white
                                           : const Color(0xFF0F172A),
                                     ),
                                   ),
-                                  const SizedBox(width: 10),
                                   Container(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 8, vertical: 3),
@@ -316,7 +322,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                                     child: Text(
                                       'EXCLUSIVO MASTER',
                                       style: GoogleFonts.inter(
-                                        fontSize: 10,
+                                        fontSize: 9.5,
                                         fontWeight: FontWeight.w800,
                                         color: const Color(0xFF10B981),
                                       ),
@@ -324,11 +330,11 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 2),
+                              const SizedBox(height: 4),
                               Text(
                                 'Monitoramento em tempo real (WhatsApp + Sistema Web), custo aproximado em R\$ e cotas PREMIUM / GOLD / DIAMOND.',
                                 style: GoogleFonts.inter(
-                                  fontSize: 12.5,
+                                  fontSize: isMobile ? 11.5 : 12.5,
                                   color: isDark
                                       ? AppColors.darkTextSecondary
                                       : const Color(0xFF64748B),
@@ -337,39 +343,71 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                             ],
                           ),
                         ),
-                        OutlinedButton.icon(
-                          onPressed: _isFetchingDollar ? null : _fetchDollarRate,
-                          icon: _isFetchingDollar
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.currency_exchange_rounded,
-                                  size: 16),
-                          label: Text(
-                            'USD: R\$ ${_currentUsdRate.toStringAsFixed(2)}',
-                            style: GoogleFonts.inter(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                        if (!isMobile) ...[
+                          const SizedBox(width: 12),
+                          OutlinedButton.icon(
+                            onPressed:
+                                _isFetchingDollar ? null : _fetchDollarRate,
+                            icon: _isFetchingDollar
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.currency_exchange_rounded,
+                                    size: 16),
+                            label: Text(
+                              'USD: R\$ ${_currentUsdRate.toStringAsFixed(2)}',
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
-                    const SizedBox(height: 14),
+                    if (isMobile) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: _isFetchingDollar ? null : _fetchDollarRate,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: _isFetchingDollar
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.currency_exchange_rounded,
+                                size: 15),
+                        label: Text(
+                          'USD: R\$ ${_currentUsdRate.toStringAsFixed(2)} (atualizar)',
+                          style: GoogleFonts.inter(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
                     TabBar(
                       controller: _tabController,
                       isScrollable: true,
+                      tabAlignment: TabAlignment.start,
                       labelColor: const Color(0xFF6366F1),
                       unselectedLabelColor: isDark
                           ? AppColors.darkTextSecondary
                           : const Color(0xFF64748B),
                       indicatorColor: const Color(0xFF6366F1),
                       labelStyle: GoogleFonts.inter(
-                        fontSize: 13,
+                        fontSize: isMobile ? 12 : 13,
                         fontWeight: FontWeight.w700,
                       ),
                       tabs: const [
@@ -398,9 +436,10 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                     : TabBarView(
                         controller: _tabController,
                         children: [
-                          _buildRealtimeTab(isDark, todayKey, monthKey),
-                          _buildGroupsTab(isDark),
-                          _buildHelpTab(isDark),
+                          _buildRealtimeTab(
+                              isDark, todayKey, monthKey, isMobile),
+                          _buildGroupsTab(isDark, isMobile),
+                          _buildHelpTab(isDark, isMobile),
                         ],
                       ),
               ),
@@ -414,7 +453,8 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
   // ═══════════════════════════════════════════════════════════════════════════
   // ABA 1: CONSUMO & GRÁFICO REAL-TIME
   // ═══════════════════════════════════════════════════════════════════════════
-  Widget _buildRealtimeTab(bool isDark, String todayKey, String monthKey) {
+  Widget _buildRealtimeTab(
+      bool isDark, String todayKey, String monthKey, bool isMobile) {
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance
           .collection('ai_system_totals')
@@ -445,18 +485,18 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
             sameDay ? ((gData['today429Errors'] as num?)?.toInt() ?? 0) : 0;
 
         return SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.all(isMobile ? 14 : 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // ── INTERRUPTORES RÁPIDOS MASTER (LIGA / DESLIGA) ────────────────
-              _buildMasterSwitchesBar(isDark),
-              const SizedBox(height: 20),
+              _buildMasterSwitchesBar(isDark, isMobile),
+              SizedBox(height: isMobile ? 14 : 20),
 
               // KPIs Globais
               Wrap(
-                spacing: 16,
-                runSpacing: 16,
+                spacing: 14,
+                runSpacing: 14,
                 children: [
                   _KpiCard(
                     title: 'Gasto Aproximado Hoje',
@@ -465,6 +505,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                     icon: Icons.today_rounded,
                     color: const Color(0xFF10B981),
                     isDark: isDark,
+                    fullWidth: isMobile,
                   ),
                   _KpiCard(
                     title: 'Gasto Acumulado no Mês',
@@ -473,6 +514,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                     icon: Icons.calendar_month_rounded,
                     color: const Color(0xFF6366F1),
                     isDark: isDark,
+                    fullWidth: isMobile,
                   ),
                   _KpiCard(
                     title: 'Tokens Consumidos Hoje',
@@ -481,6 +523,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                     icon: Icons.token_rounded,
                     color: const Color(0xFF0EA5E9),
                     isDark: isDark,
+                    fullWidth: isMobile,
                   ),
                   _KpiCard(
                     title: 'Alertas Cota Google (429)',
@@ -493,17 +536,19 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                         ? const Color(0xFF64748B)
                         : const Color(0xFFEF4444),
                     isDark: isDark,
+                    fullWidth: isMobile,
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
+              SizedBox(height: isMobile ? 16 : 24),
 
               // Gráfico por Dono da Empresa
-              _buildCompanyUsageChartSection(isDark, todayKey, monthKey),
-              const SizedBox(height: 24),
+              _buildCompanyUsageChartSection(
+                  isDark, todayKey, monthKey, isMobile),
+              SizedBox(height: isMobile ? 16 : 24),
 
               // Últimas chamadas registradas
-              _buildRecentLogsSection(isDark),
+              _buildRecentLogsSection(isDark, isMobile),
             ],
           ),
         );
@@ -511,13 +556,14 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
     );
   }
 
-  Widget _buildMasterSwitchesBar(bool isDark) {
+  Widget _buildMasterSwitchesBar(bool isDark, bool isMobile) {
     return Wrap(
       spacing: 16,
-      runSpacing: 16,
+      runSpacing: 12,
       children: [
         _buildSwitchCard(
           isDark: isDark,
+          isMobile: isMobile,
           title: 'IA Global para Usuários',
           subtitle: _config.aiEnabledForUsers
               ? 'LIGADA • Todos usam conforme cota do grupo'
@@ -549,6 +595,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
         ),
         _buildSwitchCard(
           isDark: isDark,
+          isMobile: isMobile,
           title: 'Cadastros de Novos Usuários',
           subtitle: _config.allowPublicRegistration
               ? 'HABILITADO • Novos usuários podem se cadastrar'
@@ -584,6 +631,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
 
   Widget _buildSwitchCard({
     required bool isDark,
+    required bool isMobile,
     required String title,
     required String subtitle,
     required bool value,
@@ -594,8 +642,9 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
   }) {
     final color = value ? activeColor : inactiveColor;
     return Container(
-      width: 420,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      width: isMobile ? double.infinity : 420,
+      padding: EdgeInsets.symmetric(
+          horizontal: isMobile ? 12 : 16, vertical: 12),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0F172A) : Colors.white,
         borderRadius: BorderRadius.circular(14),
@@ -647,9 +696,55 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
   }
 
   Widget _buildCompanyUsageChartSection(
-      bool isDark, String todayKey, String monthKey) {
+      bool isDark, String todayKey, String monthKey, bool isMobile) {
+    final sortChips = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        ChoiceChip(
+          label: const Text('Último uso'),
+          selected: _companySortMode == 'recent',
+          onSelected: (_) => setState(() => _companySortMode = 'recent'),
+        ),
+        ChoiceChip(
+          label: const Text('Mais usados (Hoje)'),
+          selected: _companySortMode == 'top_today',
+          onSelected: (_) => setState(() => _companySortMode = 'top_today'),
+        ),
+        ChoiceChip(
+          label: const Text('Mais usados (Mês)'),
+          selected: _companySortMode == 'top_month',
+          onSelected: (_) => setState(() => _companySortMode = 'top_month'),
+        ),
+      ],
+    );
+
+    final titleBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Consumo de Tokens & Custo por Usuário Dono da Empresa',
+          style: GoogleFonts.outfit(
+            fontSize: isMobile ? 15 : 16,
+            fontWeight: FontWeight.bold,
+            color: isDark ? Colors.white : const Color(0xFF0F172A),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Soma automaticamente todas as chamadas feitas pelo dono, vendedores da equipe e agente WhatsApp da empresa.',
+          style: GoogleFonts.inter(
+            fontSize: 12,
+            color: isDark
+                ? AppColors.darkTextSecondary
+                : const Color(0xFF64748B),
+          ),
+        ),
+      ],
+    );
+
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(isMobile ? 14 : 20),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0F172A) : Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -660,61 +755,19 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Consumo de Tokens & Custo por Usuário Dono da Empresa',
-                      style: GoogleFonts.outfit(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : const Color(0xFF0F172A),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Soma automaticamente todas as chamadas feitas pelo dono, vendedores da equipe e agente WhatsApp da empresa.',
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        color: isDark
-                            ? AppColors.darkTextSecondary
-                            : const Color(0xFF64748B),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  ChoiceChip(
-                    label: const Text('Último uso'),
-                    selected: _companySortMode == 'recent',
-                    onSelected: (_) =>
-                        setState(() => _companySortMode = 'recent'),
-                  ),
-                  ChoiceChip(
-                    label: const Text('Mais usados (Hoje)'),
-                    selected: _companySortMode == 'top_today',
-                    onSelected: (_) =>
-                        setState(() => _companySortMode = 'top_today'),
-                  ),
-                  ChoiceChip(
-                    label: const Text('Mais usados (Mês)'),
-                    selected: _companySortMode == 'top_month',
-                    onSelected: (_) =>
-                        setState(() => _companySortMode = 'top_month'),
-                  ),
-                ],
-              ),
-            ],
-          ),
+          if (isMobile) ...[
+            titleBlock,
+            const SizedBox(height: 12),
+            sortChips,
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: titleBlock),
+                const SizedBox(width: 12),
+                sortChips,
+              ],
+            ),
           const SizedBox(height: 18),
           StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: FirebaseFirestore.instance.collection('users').snapshots(),
@@ -858,63 +911,126 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Row(
-                                    children: [
-                                      Text(
-                                        r.owner.name.isNotEmpty
-                                            ? r.owner.name
-                                            : r.owner.email,
-                                        style: GoogleFonts.inter(
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: isDark
-                                              ? Colors.white
-                                              : const Color(0xFF0F172A),
-                                        ),
+                            if (isMobile) ...[
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      r.owner.name.isNotEmpty
+                                          ? r.owner.name
+                                          : r.owner.email,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.inter(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: isDark
+                                            ? Colors.white
+                                            : const Color(0xFF0F172A),
                                       ),
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 8, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: tierColor.withValues(alpha: 0.15),
-                                          borderRadius:
-                                              BorderRadius.circular(6),
-                                          border: Border.all(
-                                              color: tierColor
-                                                  .withValues(alpha: 0.4)),
-                                        ),
-                                        child: Text(
-                                          tier,
-                                          style: GoogleFonts.inter(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w800,
-                                            color: tierColor,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: tierColor.withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                          color:
+                                              tierColor.withValues(alpha: 0.4)),
+                                    ),
+                                    child: Text(
+                                      tier,
+                                      style: GoogleFonts.inter(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: tierColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                isMaster
+                                    ? 'Hoje: ${_numFmt.format(r.todayTokens)} tokens (${_brlFmt.format(r.todayBrl)}) • Ilimitado'
+                                    : 'Hoje: ${_numFmt.format(r.todayTokens)} / ${_numFmt.format(r.limitTokens)} tokens (${_brlFmt.format(r.todayBrl)})',
+                                style: GoogleFonts.inter(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: isOver
+                                      ? const Color(0xFFEF4444)
+                                      : (isDark
+                                          ? Colors.white
+                                          : const Color(0xFF0F172A)),
+                                ),
+                              ),
+                            ] else
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            r.owner.name.isNotEmpty
+                                                ? r.owner.name
+                                                : r.owner.email,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: GoogleFonts.inter(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: isDark
+                                                  ? Colors.white
+                                                  : const Color(0xFF0F172A),
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                    ],
+                                        const SizedBox(width: 8),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: tierColor
+                                                .withValues(alpha: 0.15),
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                            border: Border.all(
+                                                color: tierColor
+                                                    .withValues(alpha: 0.4)),
+                                          ),
+                                          child: Text(
+                                            tier,
+                                            style: GoogleFonts.inter(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w800,
+                                              color: tierColor,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                Text(
-                                  isMaster
-                                      ? 'Hoje: ${_numFmt.format(r.todayTokens)} tokens (${_brlFmt.format(r.todayBrl)}) • Ilimitado'
-                                      : 'Hoje: ${_numFmt.format(r.todayTokens)} / ${_numFmt.format(r.limitTokens)} tokens (${_brlFmt.format(r.todayBrl)})',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: isOver
-                                        ? const Color(0xFFEF4444)
-                                        : (isDark
-                                            ? Colors.white
-                                            : const Color(0xFF0F172A)),
+                                  const SizedBox(width: 12),
+                                  Text(
+                                    isMaster
+                                        ? 'Hoje: ${_numFmt.format(r.todayTokens)} tokens (${_brlFmt.format(r.todayBrl)}) • Ilimitado'
+                                        : 'Hoje: ${_numFmt.format(r.todayTokens)} / ${_numFmt.format(r.limitTokens)} tokens (${_brlFmt.format(r.todayBrl)})',
+                                    style: GoogleFonts.inter(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: isOver
+                                          ? const Color(0xFFEF4444)
+                                          : (isDark
+                                              ? Colors.white
+                                              : const Color(0xFF0F172A)),
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
+                                ],
+                              ),
                             const SizedBox(height: 8),
                             // Barra proporcional do gráfico
                             ClipRRect(
@@ -936,26 +1052,29 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                             ),
                             const SizedBox(height: 6),
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
-                                Text(
-                                  () {
-                                    final lastStr = r.updatedAt != null
-                                        ? '  •  Último uso: ${DateFormat('dd/MM HH:mm').format(r.updatedAt!)}${r.lastSource != null ? ' (${r.lastSource})' : ''}'
-                                        : '';
-                                    if (isMaster) {
-                                      return 'Conta Master (sem limite)  •  Mês atual: ${_numFmt.format(r.monthTokens)} tokens (${_brlFmt.format(r.monthBrl)})$lastStr';
-                                    }
-                                    return 'Uso da cota diária: ${(ratio * 100).toStringAsFixed(1)}%  •  Mês atual: ${_numFmt.format(r.monthTokens)} tokens (${_brlFmt.format(r.monthBrl)})$lastStr';
-                                  }(),
-                                  style: GoogleFonts.inter(
-                                    fontSize: 11.5,
-                                    color: isDark
-                                        ? AppColors.darkTextSecondary
-                                        : const Color(0xFF64748B),
+                                Expanded(
+                                  child: Text(
+                                    () {
+                                      final lastStr = r.updatedAt != null
+                                          ? '  •  Último uso: ${DateFormat('dd/MM HH:mm').format(r.updatedAt!)}${r.lastSource != null ? ' (${r.lastSource})' : ''}'
+                                          : '';
+                                      if (isMaster) {
+                                        return 'Conta Master (sem limite)  •  Mês atual: ${_numFmt.format(r.monthTokens)} tokens (${_brlFmt.format(r.monthBrl)})$lastStr';
+                                      }
+                                      return 'Uso da cota diária: ${(ratio * 100).toStringAsFixed(1)}%  •  Mês atual: ${_numFmt.format(r.monthTokens)} tokens (${_brlFmt.format(r.monthBrl)})$lastStr';
+                                    }(),
+                                    style: GoogleFonts.inter(
+                                      fontSize: 11.5,
+                                      color: isDark
+                                          ? AppColors.darkTextSecondary
+                                          : const Color(0xFF64748B),
+                                    ),
                                   ),
                                 ),
-                                if (!isMaster)
+                                if (!isMaster) ...[
+                                  const SizedBox(width: 8),
                                   DropdownButton<String>(
                                     value: ['premium', 'gold', 'diamond']
                                             .contains(r.owner.aiPlanTier
@@ -980,6 +1099,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                                       }
                                     },
                                   ),
+                                ],
                               ],
                             ),
                           ],
@@ -996,9 +1116,9 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
     );
   }
 
-  Widget _buildRecentLogsSection(bool isDark) {
+  Widget _buildRecentLogsSection(bool isDark, bool isMobile) {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(isMobile ? 14 : 20),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0F172A) : Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -1117,15 +1237,15 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
   // ═══════════════════════════════════════════════════════════════════════════
   // ABA 2: GRUPOS (PREMIUM / GOLD / DIAMOND) & LIMITES
   // ═══════════════════════════════════════════════════════════════════════════
-  Widget _buildGroupsTab(bool isDark) {
+  Widget _buildGroupsTab(bool isDark, bool isMobile) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(isMobile ? 14 : 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Dólar e Preços Base
           Container(
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.all(isMobile ? 14 : 20),
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF0F172A) : Colors.white,
               borderRadius: BorderRadius.circular(16),
@@ -1152,7 +1272,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                   runSpacing: 14,
                   children: [
                     SizedBox(
-                      width: 210,
+                      width: isMobile ? double.infinity : 210,
                       child: TextField(
                         controller: _usdRateCtrl,
                         keyboardType: const TextInputType.numberWithOptions(
@@ -1166,7 +1286,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                       ),
                     ),
                     SizedBox(
-                      width: 230,
+                      width: isMobile ? double.infinity : 230,
                       child: TextField(
                         controller: _inputUsdCtrl,
                         keyboardType: const TextInputType.numberWithOptions(
@@ -1180,7 +1300,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                       ),
                     ),
                     SizedBox(
-                      width: 230,
+                      width: isMobile ? double.infinity : 230,
                       child: TextField(
                         controller: _outputUsdCtrl,
                         keyboardType: const TextInputType.numberWithOptions(
@@ -1207,6 +1327,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
             children: [
               _buildTierConfigCard(
                 isDark: isDark,
+                isMobile: isMobile,
                 title: 'PREMIUM (Padrão)',
                 badge: 'DEFAULT',
                 color: const Color(0xFF6366F1),
@@ -1217,6 +1338,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
               ),
               _buildTierConfigCard(
                 isDark: isDark,
+                isMobile: isMobile,
                 title: 'GOLD',
                 badge: 'INTERMEDIÁRIO',
                 color: const Color(0xFFF59E0B),
@@ -1227,6 +1349,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
               ),
               _buildTierConfigCard(
                 isDark: isDark,
+                isMobile: isMobile,
                 title: 'DIAMOND',
                 badge: 'ALTA ESCALA',
                 color: const Color(0xFF06B6D4),
@@ -1241,7 +1364,8 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
 
           // Limite de análises e vendedores (migrado do card antigo)
           Container(
-            padding: const EdgeInsets.all(20),
+            width: double.infinity,
+            padding: EdgeInsets.all(isMobile ? 14 : 20),
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF0F172A) : Colors.white,
               borderRadius: BorderRadius.circular(16),
@@ -1294,32 +1418,38 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                   },
                   onPlus: () => setState(() => _supportTextQuota += 10),
                 ),
-                ElevatedButton.icon(
-                  onPressed: _isSaving ? null : () => _saveConfig(),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF6366F1),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 22, vertical: 16),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                SizedBox(
+                  width: isMobile ? double.infinity : null,
+                  child: ElevatedButton.icon(
+                    onPressed: _isSaving ? null : () => _saveConfig(),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF6366F1),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
-                  ),
-                  icon: _isSaving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.save_rounded, size: 18),
-                  label: Text(
-                    'SALVAR GRUPOS & CONFIGURAÇÕES',
-                    style: GoogleFonts.inter(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
+                    icon: _isSaving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.save_rounded, size: 18),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'SALVAR GRUPOS & CONFIGURAÇÕES',
+                        style: GoogleFonts.inter(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1333,6 +1463,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
 
   Widget _buildTierConfigCard({
     required bool isDark,
+    required bool isMobile,
     required String title,
     required String badge,
     required Color color,
@@ -1345,8 +1476,8 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
     final approxMonthlyBrl = approxDailyBrl * 30.0;
 
     return Container(
-      width: 340,
-      padding: const EdgeInsets.all(18),
+      width: isMobile ? double.infinity : 340,
+      padding: EdgeInsets.all(isMobile ? 14 : 18),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0F172A) : Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -1444,18 +1575,18 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
   // ═══════════════════════════════════════════════════════════════════════════
   // ABA 3: AJUDA & TABELA DE CUSTOS (EXPLICAÇÃO SOLICITADA PELO USUÁRIO)
   // ═══════════════════════════════════════════════════════════════════════════
-  Widget _buildHelpTab(bool isDark) {
+  Widget _buildHelpTab(bool isDark, bool isMobile) {
     final inBrl1M = _currentInUsd * _currentUsdRate;
     final outBrl1M = _currentOutUsd * _currentUsdRate;
     final avgBrl1M = _avgBrlPer1M;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(isMobile ? 14 : 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.all(22),
+            padding: EdgeInsets.all(isMobile ? 14 : 22),
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF0F172A) : Colors.white,
               borderRadius: BorderRadius.circular(16),
@@ -1621,6 +1752,7 @@ class _KpiCard extends StatelessWidget {
   final IconData icon;
   final Color color;
   final bool isDark;
+  final bool fullWidth;
 
   const _KpiCard({
     required this.title,
@@ -1629,12 +1761,13 @@ class _KpiCard extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.isDark,
+    this.fullWidth = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 260,
+      width: fullWidth ? double.infinity : 260,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0F172A) : Colors.white,

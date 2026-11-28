@@ -25,6 +25,8 @@ class AppSidebar extends StatelessWidget {
   final String productsTitle;
   final IconData productsIcon;
   final UserModel? currentUser;
+  final Widget? headerAction;
+  final Widget? footerActions;
 
   const AppSidebar({
     super.key,
@@ -35,6 +37,8 @@ class AppSidebar extends StatelessWidget {
     this.productsTitle = 'Produtos',
     this.productsIcon = Icons.inventory_2_outlined,
     this.currentUser,
+    this.headerAction,
+    this.footerActions,
   });
 
   @override
@@ -117,6 +121,10 @@ class AppSidebar extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
               children: [
+                if (headerAction != null && !isCollapsed) ...[
+                  headerAction!,
+                  const SizedBox(height: 12),
+                ],
                 _SidebarMenuItem(
                   icon: Icons.dashboard_outlined,
                   title: 'Início',
@@ -228,6 +236,18 @@ class AppSidebar extends StatelessWidget {
               ],
             ),
           ),
+
+          // ── AÇÕES EXTRAS NO DRAWER (EXCLUSIVO APP MOBILE: TEMA + SAIR) ─────
+          if (footerActions != null && !isCollapsed)
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+              decoration: const BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: Color(0xFF1E293B), width: 1),
+                ),
+              ),
+              child: footerActions,
+            ),
 
           // ── RODAPÉ SUTIL DA SIDEBAR ─────────────────────────────────────────
           Container(

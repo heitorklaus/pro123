@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_modular/flutter_modular.dart';
@@ -234,6 +238,228 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  /// Popup animada de assinatura disparada pela faixa diagonal de dias no APP
+  void _openAnimatedSubscriptionDialog() {
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Fechar assinatura',
+      barrierColor: Colors.black.withValues(alpha: 0.68),
+      transitionDuration: const Duration(milliseconds: 380),
+      pageBuilder: (ctx, animation, secondaryAnimation) {
+        return SubscriptionPlansDialog(
+          onSubscribed: () {
+            _loadSubscriptionInfo();
+          },
+        );
+      },
+      transitionBuilder: (ctx, animation, secondaryAnimation, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutBack,
+          reverseCurve: Curves.easeInCubic,
+        );
+        final fade = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOut,
+        );
+        return FadeTransition(
+          opacity: fade,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0.06, -0.06),
+              end: Offset.zero,
+            ).animate(curved),
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.86, end: 1.0).animate(curved),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Botão laranja de Assinar Premium com coroa acima de "Início" no Drawer do APP
+  Widget _buildNativeDrawerSubscribeButton(BuildContext drawerContext) {
+    final days = _subscriptionInfo?.remainingDays ?? 0;
+    final daysLabel =
+        days == 1 ? '1 dia restante de teste' : '$days dias restantes de teste';
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {
+          Navigator.of(drawerContext).pop();
+          _openAnimatedSubscriptionDialog();
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFFF59E0B), Color(0xFFEA580C)],
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+            ),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.28),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFFEA580C).withValues(alpha: 0.38),
+                blurRadius: 14,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 20,
+                height: 16,
+                child: CustomPaint(
+                  painter: _CrownIconPainter(),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'ASSINE PREMIUM',
+                      style: GoogleFonts.inter(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      daysLabel,
+                      style: GoogleFonts.inter(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFFFEF08A),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.arrow_forward_ios_rounded,
+                color: Colors.white,
+                size: 13,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Ações de Tema (Sol/Lua) e Sair movidas para dentro do Menu Drawer no APP
+  Widget _buildNativeDrawerFooterActions(BuildContext drawerContext) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ValueListenableBuilder<ThemeMode>(
+          valueListenable: AppTheme.themeModeNotifier,
+          builder: (context, themeMode, _) {
+            final isDark = themeMode == ThemeMode.dark;
+            return Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => AppTheme.toggleThemeMode(),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E293B).withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: const Color(0xFF334155).withValues(alpha: 0.6),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        isDark
+                            ? Icons.light_mode_rounded
+                            : Icons.dark_mode_rounded,
+                        color: isDark
+                            ? const Color(0xFFFBBF24)
+                            : const Color(0xFF94A3B8),
+                        size: 20,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          isDark ? 'Tema Claro' : 'Tema Escuro',
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFFE2E8F0),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 8),
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () {
+              Navigator.of(drawerContext).pop();
+              Modular.to.navigate('/auth/login');
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEF4444).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: const Color(0xFFF87171).withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.logout_rounded,
+                    color: Color(0xFFF87171),
+                    size: 20,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Sair do Sistema',
+                      style: GoogleFonts.inter(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFFF87171),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Future<void> _loadPreferredSector() async {
     final sector = await SettingsService.getPreferredSector(
       companyId: _currentUser?.effectiveCompanyId,
@@ -397,6 +623,12 @@ class _DashboardPageState extends State<DashboardPage> {
     }
 
     final isMobile = MediaQuery.of(context).size.width < 768;
+    final isNativeMobileApp = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.android);
+    final showNativeTrialRibbon = isNativeMobileApp &&
+        _subscriptionInfo != null &&
+        _subscriptionInfo!.isTrial;
     final isSolar = _preferredSector == ProductSector.solarPlant;
     final isHomeAutomation = _preferredSector == ProductSector.homeAutomation;
     final productsTitle = isSolar
@@ -414,14 +646,7 @@ class _DashboardPageState extends State<DashboardPage> {
     final canCreateProposals = _currentUser?.canCreateProposals ?? false;
     final canCreateClients = _currentUser?.canCreateClients ?? false;
 
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true):
-            _openGlobalSearch,
-        const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
-            _openGlobalSearch,
-      },
-      child: Scaffold(
+    final scaffoldWidget = Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       floatingActionButton: _currentUser != null
           ? SupportChatFab(currentUser: _currentUser!)
@@ -430,16 +655,24 @@ class _DashboardPageState extends State<DashboardPage> {
           ? Drawer(
               backgroundColor: const Color(0xFF0F172A),
               child: SafeArea(
-                child: AppSidebar(
-                  activeItem: _activeItem,
-                  isCollapsed: false,
-                  productsTitle: productsTitle,
-                  productsIcon: productsIcon,
-                  currentUser: _currentUser,
-                  onItemSelected: (item) {
-                    Navigator.pop(context);
-                    _handleSidebarItemSelected(item);
-                  },
+                child: Builder(
+                  builder: (drawerCtx) => AppSidebar(
+                    activeItem: _activeItem,
+                    isCollapsed: false,
+                    productsTitle: productsTitle,
+                    productsIcon: productsIcon,
+                    currentUser: _currentUser,
+                    headerAction: showNativeTrialRibbon
+                        ? _buildNativeDrawerSubscribeButton(drawerCtx)
+                        : null,
+                    footerActions: isNativeMobileApp
+                        ? _buildNativeDrawerFooterActions(drawerCtx)
+                        : null,
+                    onItemSelected: (item) {
+                      Navigator.pop(drawerCtx);
+                      _handleSidebarItemSelected(item);
+                    },
+                  ),
                 ),
               ),
             )
@@ -449,7 +682,8 @@ class _DashboardPageState extends State<DashboardPage> {
         foregroundColor: Colors.white,
         elevation: 0,
         toolbarHeight: isMobile ? null : 64,
-        titleSpacing: 0,
+        centerTitle: isNativeMobileApp ? true : null,
+        titleSpacing: isNativeMobileApp ? null : 0,
         leading: Builder(
           builder: (appBarCtx) => IconButton(
             tooltip: isMobile
@@ -471,9 +705,11 @@ class _DashboardPageState extends State<DashboardPage> {
                 : _toggleSidebar,
           ),
         ),
-        title: isMobile
-            ? TaosLogo(height: 32)
-            : Row(
+        title: isNativeMobileApp
+            ? _buildClickableLogo(height: 48)
+            : isMobile
+                ? _buildClickableLogo(height: 40)
+                : Row(
                 children: [
                   SizedBox(
                     width: _isSidebarCollapsed ? 184 : 200,
@@ -481,7 +717,7 @@ class _DashboardPageState extends State<DashboardPage> {
                       alignment: Alignment.centerLeft,
                       child: Padding(
                         padding: const EdgeInsets.only(left: 4),
-                        child: TaosLogo(height: 80),
+                        child: _buildClickableLogo(height: 80),
                       ),
                     ),
                   ),
@@ -592,117 +828,122 @@ class _DashboardPageState extends State<DashboardPage> {
               icon: const Icon(Icons.search_rounded, color: Color(0xFFFBBF24)),
               onPressed: _openGlobalSearch,
             ),
-          // Contador de Teste Grátis & Botão de Assinar Agora
-          if (_subscriptionInfo != null && _subscriptionInfo!.isTrial) ...[
-            Center(
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF59E0B).withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFFF59E0B)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.timer_outlined,
-                        size: 14, color: Color(0xFFF59E0B)),
-                    const SizedBox(width: 5),
-                    Text(
-                      '${_subscriptionInfo!.remainingDays} dias de teste',
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFFF59E0B),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Center(
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF6366F1),
-                  foregroundColor: Colors.white,
+          if (isNativeMobileApp)
+            SizedBox(width: showNativeTrialRibbon ? 60 : 6)
+          else ...[
+            // Contador de Teste Grátis & Botão de Assinar Agora (Web / Desktop)
+            if (_subscriptionInfo != null && _subscriptionInfo!.isTrial) ...[
+              Center(
+                child: Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20)),
-                  elevation: 2,
-                ),
-                onPressed: _openSubscriptionPlansDialog,
-                icon: const Icon(Icons.star_rounded,
-                    size: 15, color: Color(0xFFFBBF24)),
-                label: Text(
-                  'ASSINAR AGORA',
-                  style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.3),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-          ] else if (_subscriptionInfo != null &&
-              _subscriptionInfo!.isActive) ...[
-            Center(
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFF10B981)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.verified_rounded,
-                        size: 14, color: Color(0xFF10B981)),
-                    const SizedBox(width: 5),
-                    Text(
-                      'PRO ATIVO',
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: const Color(0xFF10B981),
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFFF59E0B)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.timer_outlined,
+                          size: 14, color: Color(0xFFF59E0B)),
+                      const SizedBox(width: 5),
+                      Text(
+                        '${_subscriptionInfo!.remainingDays} dias de teste',
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFFF59E0B),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
+              Center(
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF6366F1),
+                    foregroundColor: Colors.white,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20)),
+                    elevation: 2,
+                  ),
+                  onPressed: _openSubscriptionPlansDialog,
+                  icon: const Icon(Icons.star_rounded,
+                      size: 15, color: Color(0xFFFBBF24)),
+                  label: Text(
+                    'ASSINAR AGORA',
+                    style: GoogleFonts.inter(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.3),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ] else if (_subscriptionInfo != null &&
+                _subscriptionInfo!.isActive) ...[
+              Center(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFF10B981)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.verified_rounded,
+                          size: 14, color: Color(0xFF10B981)),
+                      const SizedBox(width: 5),
+                      Text(
+                        'PRO ATIVO',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF10B981),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            ValueListenableBuilder<ThemeMode>(
+              valueListenable: AppTheme.themeModeNotifier,
+              builder: (context, themeMode, _) {
+                final isDark = themeMode == ThemeMode.dark;
+                return IconButton(
+                  tooltip: isDark
+                      ? 'Mudar para Tema Claro'
+                      : 'Mudar para Tema Escuro',
+                  icon: Icon(
+                    isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                    color: isDark
+                        ? const Color(0xFFFBBF24)
+                        : const Color(0xFF94A3B8),
+                    size: 22,
+                  ),
+                  onPressed: () => AppTheme.toggleThemeMode(),
+                );
+              },
+            ),
+            IconButton(
+              tooltip: 'Sair do Sistema',
+              icon: const Icon(Icons.logout_rounded, color: Color(0xFFF87171)),
+              onPressed: () {
+                Modular.to.navigate('/auth/login');
+              },
             ),
             const SizedBox(width: 8),
           ],
-          ValueListenableBuilder<ThemeMode>(
-            valueListenable: AppTheme.themeModeNotifier,
-            builder: (context, themeMode, _) {
-              final isDark = themeMode == ThemeMode.dark;
-              return IconButton(
-                tooltip:
-                    isDark ? 'Mudar para Tema Claro' : 'Mudar para Tema Escuro',
-                icon: Icon(
-                  isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-                  color: isDark
-                      ? const Color(0xFFFBBF24)
-                      : const Color(0xFF94A3B8),
-                  size: 22,
-                ),
-                onPressed: () => AppTheme.toggleThemeMode(),
-              );
-            },
-          ),
-          IconButton(
-            tooltip: 'Sair do Sistema',
-            icon: const Icon(Icons.logout_rounded, color: Color(0xFFF87171)),
-            onPressed: () {
-              Modular.to.navigate('/auth/login');
-            },
-          ),
-          const SizedBox(width: 8),
         ],
       ),
       body: isMobile
@@ -739,6 +980,45 @@ class _DashboardPageState extends State<DashboardPage> {
                 ),
               ],
             ),
+    );
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true):
+            _openGlobalSearch,
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
+            _openGlobalSearch,
+      },
+      child: showNativeTrialRibbon
+          ? Stack(
+              children: [
+                scaffoldWidget,
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: _NativeTrialCornerRibbon(
+                    onTap: _openAnimatedSubscriptionDialog,
+                  ),
+                ),
+              ],
+            )
+          : scaffoldWidget,
+    );
+  }
+
+  Widget _buildClickableLogo({required double height}) {
+    return Tooltip(
+      message: 'Ir para o Início',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => _handleSidebarItemSelected(AppSidebarItem.dashboard),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: TaosLogo(height: height),
+          ),
+        ),
       ),
     );
   }
@@ -1793,22 +2073,34 @@ class _RecentProposalsAuditCardState extends State<_RecentProposalsAuditCard> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.history_rounded,
-                      size: 20, color: Color(0xFF6366F1)),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Últimas Propostas Emitidas no Sistema',
-                    style: GoogleFonts.outfit(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: const Color(0xFF0F172A),
+              Expanded(
+                child: Row(
+                  children: [
+                    const Icon(Icons.history_rounded,
+                        size: 20, color: Color(0xFF6366F1)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Últimas Propostas Emitidas',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.outfit(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: const Color(0xFF0F172A),
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: widget.onViewAll,
                 child: Text(
                   'Ver todas ↗',
@@ -3073,4 +3365,222 @@ class _QuickTopButton extends StatelessWidget {
       ),
     );
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// FAIXA DIAGONAL ESTILO BANNER "DEBUG" DO FLUTTER — COROA + ASSINE NO TOPO
+// ─────────────────────────────────────────────────────────────────────────────
+class _NativeTrialCornerRibbon extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _NativeTrialCornerRibbon({
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipPath(
+      clipper: _TopRightTriangleClipper(),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: const SizedBox(
+            width: 112,
+            height: 112,
+            child: CustomPaint(
+              painter: _TrialDiagonalRibbonPainter(),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopRightTriangleClipper extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) {
+    return Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width, size.height)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
+}
+
+class _TrialDiagonalRibbonPainter extends CustomPainter {
+  const _TrialDiagonalRibbonPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Rotaciona 45° colado exatamente no topo direito do app (igual Banner DEBUG)
+    canvas.save();
+    canvas.translate(size.width, 0);
+    canvas.rotate(math.pi / 4);
+
+    // Faixa diagonal ampliada para acomodar Coroa + ASSINE + PREMIUM com ótima área de clique
+    const ribbonHeight = 35.0;
+    const ribbonTop = 34.0;
+    final ribbonRect = Rect.fromLTWH(-110, ribbonTop, 220, ribbonHeight);
+
+    // Sombra suave sob a faixa
+    final shadowPaint = Paint()
+      ..color = Colors.black.withValues(alpha: 0.48)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+    canvas.drawRect(ribbonRect.shift(const Offset(0, 2)), shadowPaint);
+
+    // Gradiente âmbar/laranja premium
+    final fillPaint = Paint()
+      ..shader = const LinearGradient(
+        colors: [
+          Color(0xFFF59E0B),
+          Color(0xFFEA580C),
+        ],
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+      ).createShader(ribbonRect);
+    canvas.drawRect(ribbonRect, fillPaint);
+
+    // Linhas sutis de brilho nas bordas da faixa
+    final edgePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.42)
+      ..strokeWidth = 0.9;
+    canvas.drawLine(
+      Offset(ribbonRect.left, ribbonRect.top + 0.5),
+      Offset(ribbonRect.right, ribbonRect.top + 0.5),
+      edgePaint,
+    );
+    canvas.drawLine(
+      Offset(ribbonRect.left, ribbonRect.bottom - 0.5),
+      Offset(ribbonRect.right, ribbonRect.bottom - 0.5),
+      edgePaint,
+    );
+
+    // Linha 1: Coroa + "ASSINE"
+    final tpTitle = TextPainter(
+      text: const TextSpan(
+        text: 'ASSINE',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.9,
+          height: 1.0,
+        ),
+      ),
+      textAlign: TextAlign.center,
+      textDirection: ui.TextDirection.ltr,
+    )..layout();
+
+    // Linha 2: "PREMIUM" logo abaixo
+    final tpSub = TextPainter(
+      text: const TextSpan(
+        text: 'PREMIUM',
+        style: TextStyle(
+          color: Color(0xFFFEF08A),
+          fontSize: 7.5,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 1.5,
+          height: 1.0,
+        ),
+      ),
+      textAlign: TextAlign.center,
+      textDirection: ui.TextDirection.ltr,
+    )..layout();
+
+    const crownW = 12.5;
+    const crownH = 10.0;
+    const gap = 4.0;
+    final line1W = crownW + gap + tpTitle.width;
+    final line1StartX = -line1W / 2;
+    final line1CenterY = ribbonTop + 12.5;
+
+    final crownLeft = line1StartX;
+    final crownTop = line1CenterY - crownH / 2;
+    final crownPath = Path()
+      ..moveTo(crownLeft, crownTop + crownH * 0.85)
+      ..lineTo(crownLeft + crownW * 0.08, crownTop + crownH * 0.25)
+      ..lineTo(crownLeft + crownW * 0.30, crownTop + crownH * 0.56)
+      ..lineTo(crownLeft + crownW * 0.50, crownTop + crownH * 0.06)
+      ..lineTo(crownLeft + crownW * 0.70, crownTop + crownH * 0.56)
+      ..lineTo(crownLeft + crownW * 0.92, crownTop + crownH * 0.25)
+      ..lineTo(crownLeft + crownW, crownTop + crownH * 0.85)
+      ..close();
+
+    final crownPaint = Paint()
+      ..color = const Color(0xFFFEF08A) // Dourado luminoso claro
+      ..style = PaintingStyle.fill;
+    canvas.drawPath(crownPath, crownPaint);
+
+    // Base da coroa
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          crownLeft + 0.5,
+          crownTop + crownH * 0.88,
+          crownW - 1.0,
+          1.6,
+        ),
+        const Radius.circular(1),
+      ),
+      crownPaint,
+    );
+
+    // Desenha "ASSINE" na linha 1
+    tpTitle.paint(
+      canvas,
+      Offset(line1StartX + crownW + gap, line1CenterY - tpTitle.height / 2),
+    );
+
+    // Desenha "PREMIUM" centralizado logo abaixo na linha 2
+    final line2CenterY = ribbonTop + 25.0;
+    tpSub.paint(
+      canvas,
+      Offset(-tpSub.width / 2, line2CenterY - tpSub.height / 2),
+    );
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _TrialDiagonalRibbonPainter oldDelegate) =>
+      false;
+}
+
+class _CrownIconPainter extends CustomPainter {
+  const _CrownIconPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final crownPath = Path()
+      ..moveTo(0, h * 0.84)
+      ..lineTo(w * 0.08, h * 0.24)
+      ..lineTo(w * 0.30, h * 0.56)
+      ..lineTo(w * 0.50, h * 0.04)
+      ..lineTo(w * 0.70, h * 0.56)
+      ..lineTo(w * 0.92, h * 0.24)
+      ..lineTo(w, h * 0.84)
+      ..close();
+
+    final paint = Paint()
+      ..color = const Color(0xFFFEF08A)
+      ..style = PaintingStyle.fill;
+    canvas.drawPath(crownPath, paint);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.04, h * 0.88, w * 0.92, h * 0.12),
+        const Radius.circular(1.5),
+      ),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _CrownIconPainter oldDelegate) => false;
 }

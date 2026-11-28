@@ -39,15 +39,22 @@ class _SubscriptionPlansDialogState extends State<SubscriptionPlansDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = MediaQuery.of(context).size.width >= 720;
+    final screenSize = MediaQuery.of(context).size;
+    final isDesktop = screenSize.width >= 720;
     final isMonthly = _selectedPlan == SubscriptionPlan.monthly;
 
     return Dialog(
       backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: isDesktop ? 24 : 14,
+        vertical: isDesktop ? 24 : 16,
+      ),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 680),
+          constraints: BoxConstraints(
+            maxWidth: 680,
+            maxHeight: screenSize.height * 0.88,
+          ),
           child: Container(
             decoration: BoxDecoration(
               color: Colors.white,
@@ -64,60 +71,102 @@ class _SubscriptionPlansDialogState extends State<SubscriptionPlansDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Header
+                // Header responsivo (zero overflow em iPhone/Android)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isDesktop ? 24 : 16,
+                    vertical: isDesktop ? 20 : 14,
+                  ),
                   decoration: const BoxDecoration(
                     color: Color(0xFF0F172A),
                     borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                   ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(10),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: EdgeInsets.all(isDesktop ? 8 : 7),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF59E0B)
+                                    .withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                Icons.star_rounded,
+                                color: const Color(0xFFFBBF24),
+                                size: isDesktop ? 24 : 20,
+                              ),
                             ),
-                            child: const Icon(Icons.star_rounded, color: Color(0xFFFBBF24), size: 24),
-                          ),
-                          const SizedBox(width: 12),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Planos TAOS CRM PRO',
-                                style: GoogleFonts.outfit(
-                                  fontSize: 19,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'Planos TAOS CRM PRO',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.outfit(
+                                      fontSize: isDesktop ? 19 : 16.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Acesso ilimitado a todas as ferramentas e IA',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.inter(
+                                      fontSize: isDesktop ? 12.5 : 11.5,
+                                      color: const Color(0xFF94A3B8),
+                                    ),
+                                  ),
+                                ],
                               ),
-                              Text(
-                                'Acesso ilimitado a todas as ferramentas e IA',
-                                style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF94A3B8)),
-                              ),
-                            ],
-                          ),
-                        ],
+                            ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 4),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Tooltip(
-                            message: 'O que cada plano inclui (propostas, IA e uploads)',
+                            message:
+                                'O que cada plano inclui (propostas, IA e uploads)',
                             child: IconButton(
-                              onPressed: () => PlanBenefitsTableDialog.show(context),
-                              icon: const Icon(Icons.info_outline_rounded,
-                                  color: Color(0xFF38BDF8)),
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.all(6),
+                              constraints: const BoxConstraints(
+                                minWidth: 34,
+                                minHeight: 34,
+                              ),
+                              onPressed: () =>
+                                  PlanBenefitsTableDialog.show(context),
+                              icon: const Icon(
+                                Icons.info_outline_rounded,
+                                color: Color(0xFF38BDF8),
+                                size: 20,
+                              ),
                             ),
                           ),
                           IconButton(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.all(6),
+                            constraints: const BoxConstraints(
+                              minWidth: 34,
+                              minHeight: 34,
+                            ),
                             onPressed: () => Navigator.of(context).pop(),
-                            icon: const Icon(Icons.close_rounded, color: Color(0xFF94A3B8)),
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: Color(0xFF94A3B8),
+                              size: 20,
+                            ),
                           ),
                         ],
                       ),
@@ -125,203 +174,358 @@ class _SubscriptionPlansDialogState extends State<SubscriptionPlansDialog> {
                   ),
                 ),
 
-                // Conteúdo
-                Padding(
-                  padding: EdgeInsets.all(isDesktop ? 28 : 20),
-                  child: Column(
-                    children: [
-                      // Seletor de Frequência (Mensal vs Semestral)
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: InkWell(
-                                onTap: () => setState(() => _selectedPlan = SubscriptionPlan.monthly),
-                                borderRadius: BorderRadius.circular(10),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(vertical: 12),
-                                  decoration: BoxDecoration(
-                                    color: isMonthly ? Colors.white : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(10),
-                                    boxShadow: isMonthly
-                                        ? [
-                                            BoxShadow(
-                                              color: Colors.black.withValues(alpha: 0.06),
-                                              blurRadius: 8,
-                                              offset: const Offset(0, 2),
+                // Conteúdo com rolagem segura em telas compactas
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.all(isDesktop ? 28 : 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Seletor de Frequência (Mensal vs Semestral)
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => setState(
+                                      () => _selectedPlan = SubscriptionPlan.monthly),
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Container(
+                                    padding: EdgeInsets.symmetric(
+                                      vertical: isDesktop ? 12 : 10,
+                                      horizontal: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isMonthly
+                                          ? Colors.white
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(10),
+                                      boxShadow: isMonthly
+                                          ? [
+                                              BoxShadow(
+                                                color: Colors.black
+                                                    .withValues(alpha: 0.06),
+                                                blurRadius: 8,
+                                                offset: const Offset(0, 2),
+                                              ),
+                                            ]
+                                          : null,
+                                    ),
+                                    child: isDesktop
+                                        ? Center(
+                                            child: Text(
+                                              'MENSAL • R\$ 99,00',
+                                              style: GoogleFonts.inter(
+                                                fontSize: 13,
+                                                fontWeight: isMonthly
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w500,
+                                                color: isMonthly
+                                                    ? const Color(0xFF0F172A)
+                                                    : const Color(0xFF64748B),
+                                              ),
                                             ),
-                                          ]
-                                        : null,
+                                          )
+                                        : Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                'MENSAL',
+                                                style: GoogleFonts.inter(
+                                                  fontSize: 11,
+                                                  fontWeight: isMonthly
+                                                      ? FontWeight.w800
+                                                      : FontWeight.w600,
+                                                  color: isMonthly
+                                                      ? const Color(0xFF0F172A)
+                                                      : const Color(0xFF64748B),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'R\$ 99,00',
+                                                style: GoogleFonts.inter(
+                                                  fontSize: 12.5,
+                                                  fontWeight: isMonthly
+                                                      ? FontWeight.w700
+                                                      : FontWeight.w500,
+                                                  color: isMonthly
+                                                      ? const Color(0xFF0F172A)
+                                                      : const Color(0xFF64748B),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                   ),
-                                  child: Center(
-                                    child: Text(
-                                      'MENSAL • R\$ 99,00',
-                                      style: GoogleFonts.inter(
-                                        fontSize: 13,
-                                        fontWeight: isMonthly ? FontWeight.w700 : FontWeight.w500,
-                                        color: isMonthly ? const Color(0xFF0F172A) : const Color(0xFF64748B),
+                                ),
+                              ),
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => setState(() =>
+                                      _selectedPlan = SubscriptionPlan.semiannual),
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Container(
+                                    padding: EdgeInsets.symmetric(
+                                      vertical: isDesktop ? 12 : 10,
+                                      horizontal: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: !isMonthly
+                                          ? Colors.white
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(10),
+                                      boxShadow: !isMonthly
+                                          ? [
+                                              BoxShadow(
+                                                color: Colors.black
+                                                    .withValues(alpha: 0.06),
+                                                blurRadius: 8,
+                                                offset: const Offset(0, 2),
+                                              ),
+                                            ]
+                                          : null,
+                                    ),
+                                    child: isDesktop
+                                        ? Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Text(
+                                                'SEMESTRAL • R\$ 450,00',
+                                                style: GoogleFonts.inter(
+                                                  fontSize: 13,
+                                                  fontWeight: !isMonthly
+                                                      ? FontWeight.w700
+                                                      : FontWeight.w500,
+                                                  color: !isMonthly
+                                                      ? const Color(0xFF0F172A)
+                                                      : const Color(0xFF64748B),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFDCFCE7),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: Text(
+                                                  '-24%',
+                                                  style: GoogleFonts.inter(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w700,
+                                                    color:
+                                                        const Color(0xFF16A34A),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          )
+                                        : Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    Text(
+                                                      'SEMESTRAL',
+                                                      style: GoogleFonts.inter(
+                                                        fontSize: 11,
+                                                        fontWeight: !isMonthly
+                                                            ? FontWeight.w800
+                                                            : FontWeight.w600,
+                                                        color: !isMonthly
+                                                            ? const Color(
+                                                                0xFF0F172A)
+                                                            : const Color(
+                                                                0xFF64748B),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 5,
+                                                          vertical: 1.5),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                            0xFFDCFCE7),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(5),
+                                                      ),
+                                                      child: Text(
+                                                        '-24%',
+                                                        style:
+                                                            GoogleFonts.inter(
+                                                          fontSize: 9.5,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color: const Color(
+                                                              0xFF16A34A),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'R\$ 450,00',
+                                                style: GoogleFonts.inter(
+                                                  fontSize: 12.5,
+                                                  fontWeight: !isMonthly
+                                                      ? FontWeight.w700
+                                                      : FontWeight.w500,
+                                                  color: !isMonthly
+                                                      ? const Color(0xFF0F172A)
+                                                      : const Color(0xFF64748B),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        SizedBox(height: isDesktop ? 24 : 16),
+
+                        // Card do Preço em Destaque (responsivo sem overflow)
+                        Container(
+                          padding: EdgeInsets.all(isDesktop ? 20 : 14),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFF8FAFC), Color(0xFFEFF6FF)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFBFDBFE)),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      isMonthly
+                                          ? 'Plano Mensal Pro'
+                                          : 'Plano Semestral Pro (6 meses)',
+                                      style: GoogleFonts.outfit(
+                                        fontSize: isDesktop ? 17 : 15.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: const Color(0xFF0F172A),
                                       ),
                                     ),
-                                  ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      isMonthly
+                                          ? 'Renovação mensal flexível sem fidelidade'
+                                          : 'Equivalente a R\$ 75,00/mês (Economize R\$ 144,00)',
+                                      style: GoogleFonts.inter(
+                                        fontSize: isDesktop ? 12.5 : 11.5,
+                                        color: isMonthly
+                                            ? const Color(0xFF64748B)
+                                            : const Color(0xFF16A34A),
+                                        fontWeight: isMonthly
+                                            ? FontWeight.w400
+                                            : FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
+                              const SizedBox(width: 12),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    isMonthly ? 'R\$ 99,00' : 'R\$ 450,00',
+                                    style: GoogleFonts.outfit(
+                                      fontSize: isDesktop ? 26 : 22,
+                                      fontWeight: FontWeight.w800,
+                                      color: const Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                  Text(
+                                    isMonthly
+                                        ? '/ mês via PIX'
+                                        : 'por 6 meses via PIX',
+                                    style: GoogleFonts.inter(
+                                      fontSize: 10.5,
+                                      color: const Color(0xFF64748B),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        SizedBox(height: isDesktop ? 20 : 14),
+
+                        // Lista de Recursos Inclusos
+                        _buildBenefitItem(
+                            'Usinas Solares, Kits e Produtos ilimitados no catálogo'),
+                        _buildBenefitItem(
+                            'Geração e Compartilhamento de Propostas em PDF de alta conversão'),
+                        _buildBenefitItem(
+                            'Emissão e Assinatura de Contratos com tags inteligentes'),
+                        _buildBenefitItem(
+                            'Visão Computacional e OCR com IA (Faturas de Energia e Cotações)'),
+                        _buildBenefitItem(
+                            'Suporte Técnico humanizado e atualizações inclusas'),
+
+                        SizedBox(height: isDesktop ? 26 : 18),
+
+                        // Botão Prosseguir para o PIX
+                        SizedBox(
+                          width: double.infinity,
+                          height: 50,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF0F172A),
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12)),
+                              elevation: 4,
                             ),
-                            Expanded(
-                              child: InkWell(
-                                onTap: () => setState(() => _selectedPlan = SubscriptionPlan.semiannual),
-                                borderRadius: BorderRadius.circular(10),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(vertical: 12),
-                                  decoration: BoxDecoration(
-                                    color: !isMonthly ? Colors.white : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(10),
-                                    boxShadow: !isMonthly
-                                        ? [
-                                            BoxShadow(
-                                              color: Colors.black.withValues(alpha: 0.06),
-                                              blurRadius: 8,
-                                              offset: const Offset(0, 2),
-                                            ),
-                                          ]
-                                        : null,
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Text(
-                                        'SEMESTRAL • R\$ 450,00',
-                                        style: GoogleFonts.inter(
-                                          fontSize: 13,
-                                          fontWeight: !isMonthly ? FontWeight.w700 : FontWeight.w500,
-                                          color: !isMonthly ? const Color(0xFF0F172A) : const Color(0xFF64748B),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFDCFCE7),
-                                          borderRadius: BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          '-24%',
-                                          style: GoogleFonts.inter(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w700,
-                                            color: const Color(0xFF16A34A),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                            onPressed: _proceedToPix,
+                            icon: const Icon(Icons.pix_rounded,
+                                color: Color(0xFF10B981), size: 20),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                isMonthly
+                                    ? 'PAGAR COM PIX • R\$ 99,00'
+                                    : 'PAGAR COM PIX • R\$ 450,00',
+                                style: GoogleFonts.inter(
+                                    fontSize: 14, fontWeight: FontWeight.w700),
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 24),
-
-                      // Card do Preço em Destaque
-                      Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFF8FAFC), Color(0xFFEFF6FF)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFBFDBFE)),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  isMonthly ? 'Plano Mensal Pro' : 'Plano Semestral Pro (6 meses)',
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF0F172A),
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  isMonthly
-                                      ? 'Renovação mensal flexível sem fidelidade'
-                                      : 'Equivalente a R\$ 75,00/mês (Economize R\$ 144,00)',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 12.5,
-                                    color: isMonthly ? const Color(0xFF64748B) : const Color(0xFF16A34A),
-                                    fontWeight: isMonthly ? FontWeight.w400 : FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  isMonthly ? 'R\$ 99,00' : 'R\$ 450,00',
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.w800,
-                                    color: const Color(0xFF0F172A),
-                                  ),
-                                ),
-                                Text(
-                                  isMonthly ? '/ mês via PIX' : 'por 6 meses via PIX',
-                                  style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 20),
-
-                      // Lista de Recursos Inclusos
-                      _buildBenefitItem('Usinas Solares, Kits e Produtos ilimitados no catálogo'),
-                      _buildBenefitItem('Geração e Compartilhamento de Propostas em PDF de alta conversão'),
-                      _buildBenefitItem('Emissão e Assinatura de Contratos com tags inteligentes'),
-                      _buildBenefitItem('Visão Computacional e OCR com IA (Faturas de Energia e Cotações)'),
-                      _buildBenefitItem('Suporte Técnico humanizado e atualizações inclusas'),
-
-                      const SizedBox(height: 26),
-
-                      // Botão Prosseguir para o PIX
-                      SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0F172A),
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            elevation: 4,
-                          ),
-                          onPressed: _proceedToPix,
-                          icon: const Icon(Icons.pix_rounded, color: Color(0xFF10B981), size: 20),
-                          label: Text(
-                            isMonthly
-                                ? 'PAGAR COM PIX • R\$ 99,00'
-                                : 'PAGAR COM PIX • R\$ 450,00',
-                            style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ],
