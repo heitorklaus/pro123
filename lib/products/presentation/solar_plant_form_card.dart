@@ -711,23 +711,32 @@ class _SolarPlantFormCardState extends State<SolarPlantFormCard> {
     final isMobile = MediaQuery.of(context).size.width < 768;
 
     return Container(
-      constraints: const BoxConstraints(maxWidth: 1040),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : solarColor.withValues(alpha: 0.3),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: isDark ? Colors.black.withValues(alpha: 0.3) : solarColor.withValues(alpha: 0.06),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
+      constraints: BoxConstraints(maxWidth: isMobile ? double.infinity : 1040),
+      decoration: isMobile
+          ? null
+          : BoxDecoration(
+              color: isDark ? const Color(0xFF1E293B) : Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isDark
+                    ? const Color(0xFF334155)
+                    : solarColor.withValues(alpha: 0.3),
+                width: 1.5,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: isDark
+                      ? Colors.black.withValues(alpha: 0.3)
+                      : solarColor.withValues(alpha: 0.06),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 10 : 32,
+        vertical: isMobile ? 12 : 32,
       ),
-      padding: EdgeInsets.all(isMobile ? 14 : 32),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

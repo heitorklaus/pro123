@@ -455,34 +455,48 @@ class _ClientFormDialogState extends State<ClientFormDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = MediaQuery.of(context).size.width < 640;
+    final isMobile = MediaQuery.of(context).size.width < 768;
 
     return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: EdgeInsets.symmetric(horizontal: isMobile ? 10 : 24, vertical: isMobile ? 12 : 20),
-      child: ConstrainedBox(
+      backgroundColor: isMobile ? Colors.white : Colors.transparent,
+      insetPadding: isMobile
+          ? EdgeInsets.zero
+          : const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+      child: SafeArea(
+        top: isMobile,
+        bottom: isMobile,
+        child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: 920,
-          maxHeight: MediaQuery.of(context).size.height * 0.94,
+          maxWidth: isMobile ? double.infinity : 920,
+          maxHeight: isMobile
+              ? double.infinity
+              : MediaQuery.of(context).size.height * 0.94,
         ),
         child: Container(
+          width: isMobile ? double.infinity : null,
+          height: isMobile ? double.infinity : null,
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.18),
-                blurRadius: 36,
-                offset: const Offset(0, 12),
-              ),
-            ],
+            borderRadius: BorderRadius.circular(isMobile ? 0 : 24),
+            boxShadow: isMobile
+                ? null
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.18),
+                      blurRadius: 36,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               // ── Header do Diálogo ─────────────────────────────────────────
               Container(
-                padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 28, vertical: isMobile ? 14 : 20),
+                padding: EdgeInsets.symmetric(
+                  horizontal: isMobile ? 10 : 28,
+                  vertical: isMobile ? 12 : 20,
+                ),
                 decoration: const BoxDecoration(
                   border: Border(bottom: BorderSide(color: AppColors.border)),
                 ),
@@ -528,7 +542,10 @@ class _ClientFormDialogState extends State<ClientFormDialog> {
               // ── Corpo Rolável ─────────────────────────────────────────────
               Flexible(
                 child: SingleChildScrollView(
-                  padding: EdgeInsets.all(isMobile ? 14 : 28),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isMobile ? 10 : 28,
+                    vertical: isMobile ? 12 : 28,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -1612,6 +1629,7 @@ class _ClientFormDialogState extends State<ClientFormDialog> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

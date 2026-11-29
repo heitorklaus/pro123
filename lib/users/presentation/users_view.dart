@@ -40,11 +40,13 @@ class _UsersViewState extends State<UsersView> {
   @override
   Widget build(BuildContext context) {
     if (_showForm) {
-      return Center(
+      final isMobileForm = MediaQuery.of(context).size.width < 768;
+      return Align(
+        alignment: isMobileForm ? Alignment.topCenter : Alignment.center,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(32),
+          padding: EdgeInsets.all(isMobileForm ? 0 : 32),
           child: SizedBox(
-            width: 540,
+            width: isMobileForm ? double.infinity : 540,
             child: _RegisterCard(
               onBack: () => setState(() => _showForm = false),
               onSuccess: () => setState(() => _showForm = false),
@@ -164,7 +166,10 @@ class _TableViewState extends State<_TableView> {
 
     return SizedBox.expand(
       child: Padding(
-        padding: EdgeInsets.all(isMobile ? 14 : 32),
+        padding: EdgeInsets.symmetric(
+          horizontal: isMobile ? 10 : 32,
+          vertical: isMobile ? 12 : 32,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1681,19 +1686,24 @@ class _RegisterCardState extends State<_RegisterCard> {
     final isMobile = MediaQuery.of(context).size.width < 768;
 
     return Container(
-      padding: EdgeInsets.all(isMobile ? 16 : 36),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 10 : 36,
+        vertical: isMobile ? 12 : 36,
       ),
+      decoration: isMobile
+          ? null
+          : BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: AppColors.border),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -73,6 +73,7 @@ class _DashboardPageState extends State<DashboardPage> {
 
   AppSidebarItem _activeItem = AppSidebarItem.dashboard;
   bool _isSidebarCollapsed = false;
+  bool _isMobileNavMinimized = false;
   ProposalItemModel? _pendingProposalItem;
   ClientModel? _pendingProposalClient;
   RoofStudyModel? _pendingRoofStudy;
@@ -599,7 +600,8 @@ class _DashboardPageState extends State<DashboardPage> {
     if (_startupSolarAlertBills.isNotEmpty && _startupSolarAlertRepo != null) {
       final isDark = Theme.of(context).brightness == Brightness.dark;
       return Scaffold(
-        backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+        backgroundColor:
+            isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
         body: Center(
           child: SolarCreditDueAlertDialog(
             bills: _startupSolarAlertBills,
@@ -648,9 +650,12 @@ class _DashboardPageState extends State<DashboardPage> {
 
     final scaffoldWidget = Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      extendBody: isMobile,
       floatingActionButton: _currentUser != null
           ? SupportChatFab(currentUser: _currentUser!)
           : null,
+      bottomNavigationBar:
+          isMobile ? _buildMobileBottomNavBar(productsIcon: productsIcon) : null,
       drawer: isMobile
           ? Drawer(
               backgroundColor: const Color(0xFF0F172A),
@@ -710,117 +715,118 @@ class _DashboardPageState extends State<DashboardPage> {
             : isMobile
                 ? _buildClickableLogo(height: 40)
                 : Row(
-                children: [
-                  SizedBox(
-                    width: _isSidebarCollapsed ? 184 : 200,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 4),
-                        child: _buildClickableLogo(height: 80),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          InkWell(
-                            onTap: _openGlobalSearch,
-                            borderRadius: BorderRadius.circular(11),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 9),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    const Color(0xFFF59E0B)
-                                        .withValues(alpha: 0.16),
-                                    const Color(0xFF1E293B)
-                                        .withValues(alpha: 0.9),
-                                  ],
-                                ),
-                                borderRadius: BorderRadius.circular(11),
-                                border: Border.all(
-                                  color: const Color(0xFFF59E0B)
-                                      .withValues(alpha: 0.5),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.search_rounded,
-                                      color: Color(0xFFFBBF24), size: 17),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    'Busca',
-                                    style: GoogleFonts.inter(
-                                      color: const Color(0xFFE2E8F0),
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 7, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFF59E0B)
-                                          .withValues(alpha: 0.2),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      'CTRL K',
-                                      style: GoogleFonts.inter(
-                                        color: const Color(0xFFFBBF24),
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                    children: [
+                      SizedBox(
+                        width: _isSidebarCollapsed ? 184 : 200,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: _buildClickableLogo(height: 80),
                           ),
-                          if (canCreateProducts ||
-                              canCreateProposals ||
-                              canCreateClients) ...[
-                            const SizedBox(width: 12),
-                            if (canCreateProducts)
-                              _QuickTopButton(
-                                label: 'NOVA USINA',
-                                icon: Icons.solar_power_rounded,
-                                color: const Color(0xFFF59E0B),
-                                onTap: _quickNewSolarPlant,
-                              ),
-                            if (canCreateProducts &&
-                                (canCreateProposals || canCreateClients))
-                              const _TopDivider(),
-                            if (canCreateProposals)
-                              _QuickTopButton(
-                                label: 'NOVA PROPOSTA',
-                                icon: Icons.description_rounded,
-                                color: const Color(0xFF818CF8),
-                                onTap: _quickNewProposal,
-                              ),
-                            if (canCreateProposals && canCreateClients)
-                              const _TopDivider(),
-                            if (canCreateClients)
-                              _QuickTopButton(
-                                label: 'NOVO CLIENTE',
-                                icon: Icons.person_add_alt_1_rounded,
-                                color: const Color(0xFF10B981),
-                                onTap: _quickNewClient,
-                              ),
-                          ],
-                        ],
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              InkWell(
+                                onTap: _openGlobalSearch,
+                                borderRadius: BorderRadius.circular(11),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 9),
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        const Color(0xFFF59E0B)
+                                            .withValues(alpha: 0.16),
+                                        const Color(0xFF1E293B)
+                                            .withValues(alpha: 0.9),
+                                      ],
+                                    ),
+                                    borderRadius: BorderRadius.circular(11),
+                                    border: Border.all(
+                                      color: const Color(0xFFF59E0B)
+                                          .withValues(alpha: 0.5),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.search_rounded,
+                                          color: Color(0xFFFBBF24), size: 17),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        'Busca',
+                                        style: GoogleFonts.inter(
+                                          color: const Color(0xFFE2E8F0),
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 7, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF59E0B)
+                                              .withValues(alpha: 0.2),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          'CTRL K',
+                                          style: GoogleFonts.inter(
+                                            color: const Color(0xFFFBBF24),
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (canCreateProducts ||
+                                  canCreateProposals ||
+                                  canCreateClients) ...[
+                                const SizedBox(width: 12),
+                                if (canCreateProducts)
+                                  _QuickTopButton(
+                                    label: 'NOVA USINA',
+                                    icon: Icons.solar_power_rounded,
+                                    color: const Color(0xFFF59E0B),
+                                    onTap: _quickNewSolarPlant,
+                                  ),
+                                if (canCreateProducts &&
+                                    (canCreateProposals || canCreateClients))
+                                  const _TopDivider(),
+                                if (canCreateProposals)
+                                  _QuickTopButton(
+                                    label: 'NOVA PROPOSTA',
+                                    icon: Icons.description_rounded,
+                                    color: const Color(0xFF818CF8),
+                                    onTap: _quickNewProposal,
+                                  ),
+                                if (canCreateProposals && canCreateClients)
+                                  const _TopDivider(),
+                                if (canCreateClients)
+                                  _QuickTopButton(
+                                    label: 'NOVO CLIENTE',
+                                    icon: Icons.person_add_alt_1_rounded,
+                                    color: const Color(0xFF10B981),
+                                    onTap: _quickNewClient,
+                                  ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
         actions: [
           if (isMobile)
             IconButton(
@@ -947,14 +953,31 @@ class _DashboardPageState extends State<DashboardPage> {
         ],
       ),
       body: isMobile
-          ? LayoutBuilder(
-              builder: (context, constraints) {
-                return SizedBox(
-                  width: constraints.maxWidth,
-                  height: constraints.maxHeight,
-                  child: _buildMiolo(),
-                );
+          ? NotificationListener<ScrollNotification>(
+              onNotification: (notification) {
+                if (notification.metrics.axis != Axis.vertical) return false;
+                if (notification is ScrollUpdateNotification &&
+                    notification.scrollDelta != null) {
+                  final delta = notification.scrollDelta!;
+                  final pixels = notification.metrics.pixels;
+                  if (delta > 5 && pixels > 16 && !_isMobileNavMinimized) {
+                    setState(() => _isMobileNavMinimized = true);
+                  } else if ((delta < -5 || pixels <= 12) &&
+                      _isMobileNavMinimized) {
+                    setState(() => _isMobileNavMinimized = false);
+                  }
+                }
+                return false;
               },
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return SizedBox(
+                    width: constraints.maxWidth,
+                    height: constraints.maxHeight,
+                    child: _buildMiolo(),
+                  );
+                },
+              ),
             )
           : Row(
               children: [
@@ -1035,12 +1058,215 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  Widget? _buildMobileBottomNavBar({required IconData productsIcon}) {
+    final canViewProducts = _currentUser?.canViewProducts ?? false;
+    final canViewProposals = _currentUser?.canViewProposals ?? false;
+    final canViewClients = _currentUser?.canViewClients ?? false;
+    final canViewContracts = _currentUser?.canViewContracts ?? false;
+
+    final entries = <({AppSidebarItem item, IconData icon, IconData selectedIcon, String label})>[
+      (
+        item: AppSidebarItem.dashboard,
+        icon: Icons.home_outlined,
+        selectedIcon: Icons.home_rounded,
+        label: 'Início',
+      ),
+      if (canViewProducts)
+        (
+          item: AppSidebarItem.products,
+          icon: productsIcon,
+          selectedIcon: productsIcon,
+          label: 'Usinas',
+        ),
+      if (canViewProposals)
+        (
+          item: AppSidebarItem.proposals,
+          icon: Icons.description_outlined,
+          selectedIcon: Icons.description_rounded,
+          label: 'Propostas',
+        ),
+      if (canViewClients)
+        (
+          item: AppSidebarItem.clients,
+          icon: Icons.people_outline_rounded,
+          selectedIcon: Icons.people_rounded,
+          label: 'Clientes',
+        ),
+      if (canViewContracts)
+        (
+          item: AppSidebarItem.contracts,
+          icon: Icons.gavel_rounded,
+          selectedIcon: Icons.gavel_rounded,
+          label: 'Contratos',
+        ),
+    ];
+
+    if (entries.length < 2) return null;
+
+    final matchedIdx = entries.indexWhere((e) => e.item == _activeItem);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(12, 0, 12, _isMobileNavMinimized ? 6 : 10),
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          child: _isMobileNavMinimized
+              ? Center(
+                  key: const ValueKey('nav-minimized'),
+                  heightFactor: 1,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: BackdropFilter(
+                      filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                      child: Material(
+                        color: isDark
+                            ? const Color(0xFF0F172A).withValues(alpha: 0.72)
+                            : Colors.white.withValues(alpha: 0.8),
+                        child: InkWell(
+                          onTap: () =>
+                              setState(() => _isMobileNavMinimized = false),
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            width: 56,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.16)
+                                    : Colors.black.withValues(alpha: 0.1),
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.keyboard_arrow_up_rounded,
+                              size: 22,
+                              color: isDark
+                                  ? const Color(0xFF38BDF8)
+                                  : const Color(0xFF0284C7),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : ClipRRect(
+                  key: const ValueKey('nav-expanded'),
+                  borderRadius: BorderRadius.circular(34),
+                  child: BackdropFilter(
+                    filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                    child: Container(
+                      height: 64,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xFF0F172A).withValues(alpha: 0.72)
+                            : Colors.white.withValues(alpha: 0.78),
+                        borderRadius: BorderRadius.circular(34),
+                        border: Border.all(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.14)
+                              : Colors.black.withValues(alpha: 0.08),
+                          width: 1,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black
+                                .withValues(alpha: isDark ? 0.35 : 0.12),
+                            blurRadius: 20,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          for (int i = 0; i < entries.length; i++)
+                            Expanded(
+                              child: Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () =>
+                                      _handleSidebarItemSelected(entries[i].item),
+                                  borderRadius: BorderRadius.circular(28),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 200),
+                                    curve: Curves.easeOutCubic,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 4, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: i == matchedIdx
+                                          ? (isDark
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.14)
+                                              : const Color(0xFF0EA5E9)
+                                                  .withValues(alpha: 0.14))
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(28),
+                                    ),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          i == matchedIdx
+                                              ? entries[i].selectedIcon
+                                              : entries[i].icon,
+                                          size: 22,
+                                          color: i == matchedIdx
+                                              ? (isDark
+                                                  ? const Color(0xFF38BDF8)
+                                                  : const Color(0xFF0284C7))
+                                              : (isDark
+                                                  ? const Color(0xFFCBD5E1)
+                                                  : const Color(0xFF475569)),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          entries[i].label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.inter(
+                                            fontSize: 10,
+                                            fontWeight: i == matchedIdx
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                            color: i == matchedIdx
+                                                ? (isDark
+                                                    ? Colors.white
+                                                    : const Color(0xFF0284C7))
+                                                : (isDark
+                                                    ? const Color(0xFFCBD5E1)
+                                                    : const Color(0xFF475569)),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+
   void _handleSidebarItemSelected(AppSidebarItem item) {
     if (item == AppSidebarItem.products) {
       _showSolarCatalogMenuDialog();
       return;
     }
     setState(() {
+      _isMobileNavMinimized = false;
       _activeItem = item;
     });
   }
@@ -1069,7 +1295,8 @@ class _DashboardPageState extends State<DashboardPage> {
                       ),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(Icons.solar_power_rounded, color: Colors.white, size: 22),
+                    child: const Icon(Icons.solar_power_rounded,
+                        color: Colors.white, size: 22),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -1081,14 +1308,17 @@ class _DashboardPageState extends State<DashboardPage> {
                           style: GoogleFonts.outfit(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                            color:
+                                isDark ? Colors.white : const Color(0xFF0F172A),
                           ),
                         ),
                         Text(
                           'Escolha o que deseja gerenciar no catálogo',
                           style: GoogleFonts.inter(
                             fontSize: 12,
-                            color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                            color: isDark
+                                ? const Color(0xFF94A3B8)
+                                : const Color(0xFF64748B),
                           ),
                         ),
                       ],
@@ -1098,7 +1328,9 @@ class _DashboardPageState extends State<DashboardPage> {
                     onPressed: () => Navigator.pop(ctx),
                     icon: Icon(
                       Icons.close_rounded,
-                      color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                      color: isDark
+                          ? const Color(0xFF94A3B8)
+                          : const Color(0xFF64748B),
                     ),
                   ),
                 ],
@@ -1131,7 +1363,8 @@ class _DashboardPageState extends State<DashboardPage> {
                 icon: Icons.offline_bolt_rounded,
                 color: const Color(0xFF0284C7),
                 title: 'Inversores',
-                subtitle: 'Inversores string e microinversores (cadastrar e editar)',
+                subtitle:
+                    'Inversores string e microinversores (cadastrar e editar)',
               ),
               const SizedBox(height: 10),
               _buildSolarMenuOption(
@@ -1141,7 +1374,8 @@ class _DashboardPageState extends State<DashboardPage> {
                 icon: Icons.handyman_rounded,
                 color: const Color(0xFF6366F1),
                 title: 'Outros Itens',
-                subtitle: 'Estruturas, cabos, conectores, baterias e acessórios',
+                subtitle:
+                    'Estruturas, cabos, conectores, baterias e acessórios',
               ),
             ],
           ),
@@ -1209,7 +1443,9 @@ class _DashboardPageState extends State<DashboardPage> {
                       subtitle,
                       style: GoogleFonts.inter(
                         fontSize: 12,
-                        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                        color: isDark
+                            ? const Color(0xFF94A3B8)
+                            : const Color(0xFF64748B),
                       ),
                     ),
                   ],
@@ -1218,7 +1454,8 @@ class _DashboardPageState extends State<DashboardPage> {
               Icon(
                 Icons.arrow_forward_ios_rounded,
                 size: 15,
-                color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+                color:
+                    isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
               ),
             ],
           ),
@@ -1664,7 +1901,7 @@ class _SuperAdminMasterDashboardState
                                           Row(
                                             children: [
                                               Text(
-                                                'Painel de Controle Geral',
+                                                'Painel',
                                                 style: GoogleFonts.outfit(
                                                   fontSize: isMobile ? 18 : 22,
                                                   fontWeight: FontWeight.bold,
@@ -1986,48 +2223,54 @@ class _PaginationBar extends StatelessWidget {
     final end = ((currentPage + 1) * pageSize).clamp(1, totalItems);
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            'Mostrando $start–$end de $totalItems  •  Pág. ${currentPage + 1}/$totalPages',
-            style: GoogleFonts.inter(
-              fontSize: 11.5,
-              color: const Color(0xFF64748B),
-              fontWeight: FontWeight.w600,
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            Text(
+              'Mostrando $start–$end de $totalItems  •  Pág. ${currentPage + 1}/$totalPages',
+              style: GoogleFonts.inter(
+                fontSize: 11.5,
+                color: const Color(0xFF64748B),
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              OutlinedButton.icon(
-                onPressed: currentPage > 0
-                    ? () => onPageChanged(currentPage - 1)
-                    : null,
-                icon: const Icon(Icons.chevron_left_rounded, size: 16),
-                label: const Text('Anterior'),
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: currentPage > 0
+                      ? () => onPageChanged(currentPage - 1)
+                      : null,
+                  icon: const Icon(Icons.chevron_left_rounded, size: 16),
+                  label: const Text('Anterior'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: currentPage < totalPages - 1
-                    ? () => onPageChanged(currentPage + 1)
-                    : null,
-                icon: const Icon(Icons.chevron_right_rounded, size: 16),
-                label: const Text('Próxima'),
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                OutlinedButton.icon(
+                  onPressed: currentPage < totalPages - 1
+                      ? () => onPageChanged(currentPage + 1)
+                      : null,
+                  icon: const Icon(Icons.chevron_right_rounded, size: 16),
+                  label: const Text('Próxima'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  ),
                 ),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2097,7 +2340,8 @@ class _RecentProposalsAuditCardState extends State<_RecentProposalsAuditCard> {
               const SizedBox(width: 8),
               TextButton(
                 style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -2152,16 +2396,20 @@ class _RecentProposalsAuditCardState extends State<_RecentProposalsAuditCard> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(
                                   p.proposalNumber,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.inter(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 13,
                                       color: const Color(0xFF0F172A)),
                                 ),
-                                const SizedBox(width: 8),
                                 if (p.createdByUserName?.isNotEmpty == true)
                                   Container(
                                     padding: const EdgeInsets.symmetric(
@@ -2172,6 +2420,8 @@ class _RecentProposalsAuditCardState extends State<_RecentProposalsAuditCard> {
                                     ),
                                     child: Text(
                                       'Por: ${p.createdByUserName}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: GoogleFonts.inter(
                                           fontSize: 10,
                                           color: const Color(0xFF4F46E5),
@@ -2183,6 +2433,7 @@ class _RecentProposalsAuditCardState extends State<_RecentProposalsAuditCard> {
                             const SizedBox(height: 2),
                             Text(
                               p.clientName,
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.inter(
                                   fontSize: 12, color: const Color(0xFF64748B)),
@@ -2190,6 +2441,7 @@ class _RecentProposalsAuditCardState extends State<_RecentProposalsAuditCard> {
                           ],
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [

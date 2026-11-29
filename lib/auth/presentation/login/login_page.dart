@@ -141,13 +141,13 @@ class _LoginPageState extends State<LoginPage>
     }
   }
 
-  Future<void> _handleQuickLoginTeste2() async {
+  Future<void> _quickLoginWith(String email, String password) async {
     setState(() => _isQuickLoading = true);
     try {
-      _emailCtrl.text = 'teste2@teste2.com.br';
-      _passwordCtrl.text = '130505';
-      controller.setEmail('teste2@teste2.com.br');
-      controller.setPassword('130505');
+      _emailCtrl.text = email;
+      _passwordCtrl.text = password;
+      controller.setEmail(email);
+      controller.setPassword(password);
       final success = await controller.login();
       if (success && mounted) {
         Modular.to.navigate('/dashboard/');
@@ -156,7 +156,7 @@ class _LoginPageState extends State<LoginPage>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Erro ao logar como teste2: $e'),
+            content: Text('Erro ao logar como $email: $e'),
             backgroundColor: Colors.red,
           ),
         );
@@ -165,6 +165,12 @@ class _LoginPageState extends State<LoginPage>
       if (mounted) setState(() => _isQuickLoading = false);
     }
   }
+
+  Future<void> _handleQuickLoginTeste2() =>
+      _quickLoginWith('teste2@teste2.com.br', '130505');
+
+  Future<void> _handleQuickLoginHeitor() =>
+      _quickLoginWith('heitorklaus@hotmail.com', '130505');
 
   // ─────────────────────────────────────────────────────────────────────────
   // ESQUECI MINHA SENHA
@@ -1458,6 +1464,28 @@ class _LoginPageState extends State<LoginPage>
                 side: const BorderSide(color: Color(0xFF0284C7), width: 1.2),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
+            const SizedBox(height: 8),
+
+            // Botão 4: Login Heitor (SuperAdmin)
+            ElevatedButton.icon(
+              onPressed: _isQuickLoading ? null : _handleQuickLoginHeitor,
+              icon: const Icon(Icons.admin_panel_settings_rounded, size: 15),
+              label: Text(
+                '👑 ENTRAR COMO HEITOR',
+                style: GoogleFonts.inter(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8)),
+                elevation: 0,
               ),
             ),
           ],

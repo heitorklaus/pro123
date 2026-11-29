@@ -228,11 +228,15 @@ class _ContractsViewState extends State<ContractsView> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final isMobile = constraints.maxWidth < 768;
         return Container(
           width: constraints.maxWidth,
           height: constraints.maxHeight,
           color: pageBg,
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.symmetric(
+            horizontal: isMobile ? 10 : 24,
+            vertical: isMobile ? 12 : 24,
+          ),
           child: StreamBuilder<List<ContractModel>>(
             stream: _contractRepo.getContractsStream(currentUser: widget.currentUser),
             builder: (context, snapshot) {
@@ -269,108 +273,293 @@ class _ContractsViewState extends State<ContractsView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // ── CABEÇALHO DO MÓDULO ──────────────────────────────────
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Text(
-                                'Contratos de Prestação de Serviços',
-                                style: GoogleFonts.outfit(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.bold,
-                                  color: textPrimary,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF6366F1).withValues(alpha: isDark ? 0.2 : 0.12),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.5)),
-                                ),
-                                child: Text(
-                                  '$totalCount emitidos',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: indigoAccent,
-                                  ),
-                                ),
-                              ),
-                            ],
+                  if (isMobile) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Contratos',
+                            style: GoogleFonts.outfit(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: textPrimary,
+                            ),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Gere, edite e imprima contratos jurídicos fotovoltaicos a partir de propostas comerciais',
-                            style: GoogleFonts.inter(fontSize: 13, color: textSecondary),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF6366F1).withValues(alpha: isDark ? 0.2 : 0.12),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.5)),
                           ),
-                        ],
-                      ),
-
-                      // Botão Novo Contrato (se tiver permissão)
-                      if (canCreateContracts)
-                        ElevatedButton.icon(
+                          child: Text(
+                            '$totalCount emitidos',
+                            style: GoogleFonts.inter(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: indigoAccent,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Contratos jurídicos fotovoltaicos a partir de propostas',
+                      style: GoogleFonts.inter(fontSize: 12, color: textSecondary),
+                    ),
+                    if (canCreateContracts) ...[
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
                           onPressed: _openNewContractWizard,
-                          icon: const Icon(Icons.add_rounded, size: 20),
+                          icon: const Icon(Icons.add_rounded, size: 18),
                           label: Text(
                             'NOVO CONTRATO',
-                            style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13),
+                            style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 12.5),
                           ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF6366F1),
                             foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                            padding: const EdgeInsets.symmetric(vertical: 11),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            elevation: 4,
                           ),
                         ),
+                      ),
                     ],
-                  ),
+                  ] else ...[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  'Contratos de Prestação de Serviços',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.bold,
+                                    color: textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF6366F1).withValues(alpha: isDark ? 0.2 : 0.12),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.5)),
+                                  ),
+                                  child: Text(
+                                    '$totalCount emitidos',
+                                    style: GoogleFonts.inter(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: indigoAccent,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Gere, edite e imprima contratos jurídicos fotovoltaicos a partir de propostas comerciais',
+                              style: GoogleFonts.inter(fontSize: 13, color: textSecondary),
+                            ),
+                          ],
+                        ),
 
-                  const SizedBox(height: 20),
+                        // Botão Novo Contrato (se tiver permissão)
+                        if (canCreateContracts)
+                          ElevatedButton.icon(
+                            onPressed: _openNewContractWizard,
+                            icon: const Icon(Icons.add_rounded, size: 20),
+                            label: Text(
+                              'NOVO CONTRATO',
+                              style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF6366F1),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              elevation: 4,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+
+                  SizedBox(height: isMobile ? 12 : 20),
 
                   // ── CARDS DE KPIS RESUMO ─────────────────────────────────
-                  Row(
-                    children: [
-                      _buildKpiCard(
-                        title: 'VALOR TOTAL CONTRATADO',
-                        value: currency.format(totalValue),
-                        icon: Icons.account_balance_wallet_outlined,
-                        color: const Color(0xFF10B981),
-                      ),
-                      const SizedBox(width: 14),
-                      _buildKpiCard(
-                        title: 'CONTRATOS ASSINADOS',
-                        value: '$signedCount',
-                        icon: Icons.verified_rounded,
-                        color: const Color(0xFF059669),
-                      ),
-                      const SizedBox(width: 14),
-                      _buildKpiCard(
-                        title: 'AGUARDANDO ASSINATURA',
-                        value: '$pendingCount',
-                        icon: Icons.draw_rounded,
-                        color: const Color(0xFFF59E0B),
-                      ),
-                      const SizedBox(width: 14),
-                      _buildKpiCard(
-                        title: 'TOTAL DE CONTRATOS',
-                        value: '$totalCount',
-                        icon: Icons.history_edu_rounded,
-                        color: const Color(0xFF6366F1),
-                      ),
-                    ],
-                  ),
+                  if (isMobile) ...[
+                    Row(
+                      children: [
+                        _buildKpiCard(
+                          title: 'VALOR CONTRATADO',
+                          value: currency.format(totalValue),
+                          icon: Icons.account_balance_wallet_outlined,
+                          color: const Color(0xFF10B981),
+                          compact: true,
+                        ),
+                        const SizedBox(width: 8),
+                        _buildKpiCard(
+                          title: 'ASSINADOS',
+                          value: '$signedCount',
+                          icon: Icons.verified_rounded,
+                          color: const Color(0xFF059669),
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        _buildKpiCard(
+                          title: 'AGUARDANDO ASSIN.',
+                          value: '$pendingCount',
+                          icon: Icons.draw_rounded,
+                          color: const Color(0xFFF59E0B),
+                          compact: true,
+                        ),
+                        const SizedBox(width: 8),
+                        _buildKpiCard(
+                          title: 'TOTAL CONTRATOS',
+                          value: '$totalCount',
+                          icon: Icons.history_edu_rounded,
+                          color: const Color(0xFF6366F1),
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                  ] else
+                    Row(
+                      children: [
+                        _buildKpiCard(
+                          title: 'VALOR TOTAL CONTRATADO',
+                          value: currency.format(totalValue),
+                          icon: Icons.account_balance_wallet_outlined,
+                          color: const Color(0xFF10B981),
+                        ),
+                        const SizedBox(width: 14),
+                        _buildKpiCard(
+                          title: 'CONTRATOS ASSINADOS',
+                          value: '$signedCount',
+                          icon: Icons.verified_rounded,
+                          color: const Color(0xFF059669),
+                        ),
+                        const SizedBox(width: 14),
+                        _buildKpiCard(
+                          title: 'AGUARDANDO ASSINATURA',
+                          value: '$pendingCount',
+                          icon: Icons.draw_rounded,
+                          color: const Color(0xFFF59E0B),
+                        ),
+                        const SizedBox(width: 14),
+                        _buildKpiCard(
+                          title: 'TOTAL DE CONTRATOS',
+                          value: '$totalCount',
+                          icon: Icons.history_edu_rounded,
+                          color: const Color(0xFF6366F1),
+                        ),
+                      ],
+                    ),
 
-                  const SizedBox(height: 20),
+                  SizedBox(height: isMobile ? 12 : 20),
 
                   // ── BARRA DE PESQUISA E FILTROS ──────────────────────────
-                  Container(
+                  if (isMobile) ...[
+                    TextField(
+                      controller: _searchCtrl,
+                      onChanged: (val) => setState(() => _searchQuery = val),
+                      style: GoogleFonts.inter(color: textPrimary, fontSize: 12.5),
+                      decoration: InputDecoration(
+                        hintText: 'Buscar por nº, cliente, CPF ou proposta...',
+                        hintStyle: GoogleFonts.inter(color: textSecondary, fontSize: 12.5),
+                        prefixIcon: Icon(Icons.search_rounded, color: textSecondary, size: 18),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: Icon(Icons.clear_rounded, color: textSecondary, size: 18),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        filled: true,
+                        fillColor: cardBg,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: borderColor),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: borderColor),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _buildFilterChip(label: 'Todos', isSelected: _selectedStatusFilter == null, onTap: () => setState(() => _selectedStatusFilter = null)),
+                          const SizedBox(width: 6),
+                          ...ContractStatus.values.map((st) {
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: _buildFilterChip(
+                                label: st.label,
+                                isSelected: _selectedStatusFilter == st,
+                                color: st.textColor,
+                                onTap: () => setState(() => _selectedStatusFilter = st),
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+                    ),
+                    if ((widget.currentUser?.canViewAllContracts ?? true) && _sellersList.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        height: 38,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: cardBg,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: borderColor),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String?>(
+                            value: _selectedSellerId,
+                            isExpanded: true,
+                            dropdownColor: cardBg,
+                            icon: Icon(Icons.person_outline_rounded, size: 16, color: textSecondary),
+                            hint: Text('Vendedor', style: GoogleFonts.inter(fontSize: 12, color: textSecondary)),
+                            items: [
+                              DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('👥 Todos Vendedores', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold, color: textPrimary)),
+                              ),
+                              ..._sellersList.map((u) => DropdownMenuItem<String?>(
+                                    value: u.uid,
+                                    child: Text(u.name, overflow: TextOverflow.ellipsis, style: GoogleFonts.inter(fontSize: 12, color: textPrimary)),
+                                  )),
+                            ],
+                            onChanged: (val) => setState(() => _selectedSellerId = val),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ] else
+                    Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: cardBg,
@@ -459,16 +648,18 @@ class _ContractsViewState extends State<ContractsView> {
                     ),
                   ),
 
-                  const SizedBox(height: 16),
+                  SizedBox(height: isMobile ? 10 : 16),
 
-                  // ── TABELA DE CONTRATOS EM TEMPO REAL ─────────────────────
+                  // ── TABELA / CARDS DE CONTRATOS EM TEMPO REAL ────────────
                   Expanded(
                     child: Container(
-                      decoration: BoxDecoration(
-                        color: cardBg,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: borderColor),
-                      ),
+                      decoration: isMobile
+                          ? null
+                          : BoxDecoration(
+                              color: cardBg,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: borderColor),
+                            ),
                       child: filtered.isEmpty
                           ? Center(
                               child: Column(
@@ -483,12 +674,183 @@ class _ContractsViewState extends State<ContractsView> {
                                   const SizedBox(height: 6),
                                   Text(
                                     'Clique em "NOVO CONTRATO" para emitir seu primeiro contrato fotovoltaico.',
+                                    textAlign: TextAlign.center,
                                     style: GoogleFonts.inter(color: textSecondary, fontSize: 13),
                                   ),
                                 ],
                               ),
                             )
-                          : ClipRRect(
+                          : isMobile
+                              ? ListView.separated(
+                                  itemCount: filtered.length,
+                                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                                  itemBuilder: (ctx, idx) {
+                                    final c = filtered[idx];
+                                    return Container(
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: cardBg,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(color: borderColor),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFF6366F1).withValues(alpha: isDark ? 0.2 : 0.1),
+                                                  borderRadius: BorderRadius.circular(6),
+                                                ),
+                                                child: Text(
+                                                  c.contractNumber,
+                                                  style: GoogleFonts.inter(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 11.5,
+                                                    color: indigoAccent,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Expanded(
+                                                child: Text(
+                                                  'Prop. ${c.proposalNumber}',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: GoogleFonts.inter(fontSize: 11.5, color: textSecondary),
+                                                ),
+                                              ),
+                                              Text(
+                                                currency.format(c.totalAmount),
+                                                style: GoogleFonts.outfit(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 14,
+                                                  color: const Color(0xFF10B981),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            c.clientName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: GoogleFonts.inter(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13.5,
+                                              color: textPrimary,
+                                            ),
+                                          ),
+                                          if ((c.clientDocument != null && c.clientDocument!.isNotEmpty) ||
+                                              (c.createdByUserName != null && c.createdByUserName!.isNotEmpty)) ...[
+                                            const SizedBox(height: 3),
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 4,
+                                              children: [
+                                                if (c.clientDocument != null && c.clientDocument!.isNotEmpty)
+                                                  Text(
+                                                    c.clientDocument!,
+                                                    style: GoogleFonts.inter(fontSize: 11.5, color: textSecondary),
+                                                  ),
+                                                if (c.createdByUserName != null && c.createdByUserName!.isNotEmpty)
+                                                  Text(
+                                                    '👤 ${c.createdByUserName!}',
+                                                    style: GoogleFonts.inter(
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: indigoAccent,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ],
+                                          const SizedBox(height: 8),
+                                          Divider(height: 1, color: borderColor),
+                                          const SizedBox(height: 6),
+                                          SizedBox(
+                                            width: double.infinity,
+                                            child: Wrap(
+                                              alignment: WrapAlignment.spaceBetween,
+                                              crossAxisAlignment: WrapCrossAlignment.center,
+                                              spacing: 6,
+                                              runSpacing: 6,
+                                              children: [
+                                                PopupMenuButton<ContractStatus>(
+                                                  tooltip: 'Alterar status do contrato',
+                                                  onSelected: (newSt) => _handleChangeStatus(c, newSt),
+                                                  itemBuilder: (_) => ContractStatus.values
+                                                      .map((st) => PopupMenuItem<ContractStatus>(
+                                                            value: st,
+                                                            child: Text(st.label, style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600)),
+                                                          ))
+                                                      .toList(),
+                                                  child: Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                    decoration: BoxDecoration(
+                                                      color: c.status.bgColor,
+                                                      borderRadius: BorderRadius.circular(14),
+                                                    ),
+                                                    child: Row(
+                                                      mainAxisSize: MainAxisSize.min,
+                                                      children: [
+                                                        Text(
+                                                          c.status.label,
+                                                          style: GoogleFonts.inter(
+                                                            fontSize: 11,
+                                                            fontWeight: FontWeight.bold,
+                                                            color: c.status.textColor,
+                                                          ),
+                                                        ),
+                                                        const SizedBox(width: 2),
+                                                        Icon(Icons.arrow_drop_down_rounded, size: 14, color: c.status.textColor),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                                Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    Text(
+                                                      DateFormat('dd/MM/yyyy').format(c.createdAt),
+                                                      style: GoogleFonts.inter(fontSize: 11, color: textSecondary),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    IconButton(
+                                                      icon: Icon(Icons.edit_note_rounded, color: indigoAccent, size: 20),
+                                                      tooltip: 'Editar Contrato',
+                                                      padding: EdgeInsets.zero,
+                                                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                                      onPressed: () => _openEditContract(c),
+                                                    ),
+                                                    IconButton(
+                                                      icon: const Icon(Icons.print_outlined, color: Color(0xFF10B981), size: 19),
+                                                      tooltip: 'Imprimir / Baixar PDF',
+                                                      padding: EdgeInsets.zero,
+                                                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                                      onPressed: () => ContractPdfService.printContract(contract: c, company: _currentCompany),
+                                                    ),
+                                                    if (canDeleteContracts)
+                                                      IconButton(
+                                                        icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 19),
+                                                        tooltip: 'Excluir Contrato',
+                                                        padding: EdgeInsets.zero,
+                                                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                                        onPressed: () => _handleDeleteContract(c),
+                                                      ),
+                                                  ],
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                )
+                              : ClipRRect(
                               borderRadius: BorderRadius.circular(14),
                               child: SingleChildScrollView(
                                 scrollDirection: Axis.vertical,
@@ -766,11 +1128,15 @@ class _ContractsViewState extends State<ContractsView> {
     required String value,
     required IconData icon,
     required Color color,
+    bool compact = false,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 10 : 16,
+          vertical: compact ? 10 : 14,
+        ),
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF1E293B) : Colors.white,
           borderRadius: BorderRadius.circular(12),

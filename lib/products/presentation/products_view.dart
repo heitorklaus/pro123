@@ -266,14 +266,18 @@ class _ProductsViewState extends State<ProductsView> {
               );
             }
 
+            final isMobileForm = constraints.maxWidth < 768;
             return SizedBox(
               width: constraints.maxWidth,
               height: constraints.maxHeight,
-              child: Center(
+              child: Align(
+                alignment: isMobileForm ? Alignment.topCenter : Alignment.center,
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(32),
+                  padding: EdgeInsets.all(isMobileForm ? 0 : 32),
                   child: SizedBox(
-                    width: (isSolarPlant || isAutomationStudy) ? 1040 : 760,
+                    width: isMobileForm
+                        ? constraints.maxWidth
+                        : ((isSolarPlant || isAutomationStudy) ? 1040 : 760),
                     child: formCard,
                   ),
                 ),
@@ -806,44 +810,60 @@ class _ProductTableViewState extends State<_ProductTableView> {
     final isMobile = MediaQuery.of(context).size.width < 768;
 
     return Padding(
-      padding: EdgeInsets.all(isMobile ? 14 : 32),
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 10 : 32,
+        vertical: isMobile ? 12 : 32,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // ── Cabeçalho Principal ──────────────────────────────────────────
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 10,
+              spacing: 12,
+              children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: isMobile ? double.infinity : 520,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          widget.solarCatalogFilter ==
-                                  SolarCatalogViewFilter.modules
-                              ? 'Módulos Solares'
-                              : widget.solarCatalogFilter ==
-                                      SolarCatalogViewFilter.inverters
-                                  ? 'Inversores & Microinversores'
-                                  : widget.solarCatalogFilter ==
-                                          SolarCatalogViewFilter.otherItems
-                                      ? 'Outros Itens Solares'
-                                      : (_filterSector ==
-                                              ProductSector.homeAutomation
-                                          ? 'Estudos de Proposta'
-                                          : (_filterSector ==
-                                                  ProductSector.solarPlant
-                                              ? 'Usinas Solares & Kits'
-                                              : 'Produtos & Serviços')),
-                          style: GoogleFonts.outfit(
-                            fontSize: isMobile ? 20 : 26,
-                            fontWeight: FontWeight.bold,
-                            color:
-                                isDark ? Colors.white : const Color(0xFF0F172A),
+                        Flexible(
+                          child: Text(
+                            widget.solarCatalogFilter ==
+                                    SolarCatalogViewFilter.modules
+                                ? 'Módulos Solares'
+                                : widget.solarCatalogFilter ==
+                                        SolarCatalogViewFilter.inverters
+                                    ? 'Inversores & Microinversores'
+                                    : widget.solarCatalogFilter ==
+                                            SolarCatalogViewFilter.otherItems
+                                        ? 'Outros Itens Solares'
+                                        : (_filterSector ==
+                                                ProductSector.homeAutomation
+                                            ? 'Estudos de Proposta'
+                                            : (_filterSector ==
+                                                    ProductSector.solarPlant
+                                                ? 'Usinas & Kits'
+                                                : 'Produtos & Serviços')),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.outfit(
+                              fontSize: isMobile ? 20 : 26,
+                              fontWeight: FontWeight.bold,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
+                            ),
                           ),
                         ),
                         if (_filterSector == ProductSector.solarPlant &&
@@ -904,8 +924,10 @@ class _ProductTableViewState extends State<_ProductTableView> {
                       final isHomeAutomationFiltered =
                           _filterSector == ProductSector.homeAutomation &&
                               !isSolarComponentView;
-                      return Row(
-                        mainAxisSize: MainAxisSize.min,
+                      return Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           if (isSolarFiltered) ...[
                             Material(
@@ -1075,6 +1097,7 @@ class _ProductTableViewState extends State<_ProductTableView> {
                 ],
               ),
             ],
+          ),
           ),
 
           SizedBox(height: isMobile ? 12 : 20),
@@ -5284,21 +5307,27 @@ class _ProductFormCardState extends State<_ProductFormCard> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isMobile = MediaQuery.of(context).size.width < 768;
     return Container(
-      padding: const EdgeInsets.all(36),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-            color: isDark ? const Color(0xFF334155) : AppColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.04),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 10 : 36,
+        vertical: isMobile ? 12 : 36,
       ),
+      decoration: isMobile
+          ? null
+          : BoxDecoration(
+              color: isDark ? const Color(0xFF1E293B) : Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                  color: isDark ? const Color(0xFF334155) : AppColors.border),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.04),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

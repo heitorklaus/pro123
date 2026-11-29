@@ -593,45 +593,56 @@ class _ProposalTableViewState extends State<_ProposalTableView> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Padding(
-      padding: EdgeInsets.all(isMobile ? 14 : 32),
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 10 : 32,
+        vertical: isMobile ? 12 : 32,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // ── Cabeçalho Principal ──────────────────────────────────────────
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      isMobile ? 'Propostas Comerciais' : 'Propostas Comerciais & Orçamentos',
-                      style: GoogleFonts.outfit(
-                          fontSize: isMobile ? 20 : 26,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white : const Color(0xFF0F172A)),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Emissão inteligente de orçamentos, PDF e funil Kanban',
-                      style: GoogleFonts.inter(
-                          fontSize: isMobile ? 12 : 14, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
-                    ),
-                  ],
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: isMobile ? double.infinity : 460,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        isMobile ? 'Propostas Comerciais' : 'Propostas Comerciais & Orçamentos',
+                        style: GoogleFonts.outfit(
+                            fontSize: isMobile ? 20 : 26,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A)),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Emissão inteligente de orçamentos, PDF e funil Kanban',
+                        style: GoogleFonts.inter(
+                            fontSize: isMobile ? 12 : 14, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Toggle Switcher Modo Tabela / Modo Kanban
-                  _buildViewModeToggle(isMobile, isDark),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    // Toggle Switcher Modo Tabela / Modo Kanban
+                    _buildViewModeToggle(isMobile, isDark),
 
-                  // Botão CRIAR COM IA & Botão NOVA PROPOSTA (Apenas se tiver permissão)
-                  if (widget.currentUser?.canCreateProposals ?? _currentUser?.canCreateProposals ?? false) ...[
-                    const SizedBox(width: 10),
+                    // Botão CRIAR COM IA & Botão NOVA PROPOSTA (Apenas se tiver permissão)
+                    if (widget.currentUser?.canCreateProposals ?? _currentUser?.canCreateProposals ?? false) ...[
                     Material(
                       color: Colors.transparent,
                       child: InkWell(
@@ -672,7 +683,6 @@ class _ProposalTableViewState extends State<_ProposalTableView> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
                     Material(
                       color: Colors.transparent,
                       child: InkWell(
@@ -713,7 +723,6 @@ class _ProposalTableViewState extends State<_ProposalTableView> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
                     Material(
                       color: Colors.transparent,
                       child: InkWell(
@@ -756,6 +765,7 @@ class _ProposalTableViewState extends State<_ProposalTableView> {
                 ],
               ),
             ],
+            ),
           ),
 
           const SizedBox(height: 14),
@@ -1286,32 +1296,47 @@ class _ProposalMobileCard extends StatelessWidget {
                               ),
                             ],
                           ),
-                          Row(
+                          const SizedBox(height: 3),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  proposal.clientName,
-                                  style: GoogleFonts.inter(fontSize: 11.5, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                              Text(
+                                proposal.clientName,
+                                style: GoogleFonts.inter(
+                                    fontSize: 11.5,
+                                    color: isDark
+                                        ? const Color(0xFF94A3B8)
+                                        : const Color(0xFF64748B)),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              if (proposal.createdByUserName != null && proposal.createdByUserName!.isNotEmpty) ...[
-                                const SizedBox(width: 4),
+                              if (proposal.createdByUserName != null &&
+                                  proposal.createdByUserName!.isNotEmpty)
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 5, vertical: 1),
                                   decoration: BoxDecoration(
-                                    color: isDark ? const Color(0xFF0F172A) : const Color(0xFFEFF6FF),
+                                    color: isDark
+                                        ? const Color(0xFF0F172A)
+                                        : const Color(0xFFEFF6FF),
                                     borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFBFDBFE)),
+                                    border: Border.all(
+                                        color: isDark
+                                            ? const Color(0xFF334155)
+                                            : const Color(0xFFBFDBFE)),
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Icon(Icons.person_pin_rounded, size: 9, color: Color(0xFF2563EB)),
+                                      const Icon(Icons.person_pin_rounded,
+                                          size: 9, color: Color(0xFF2563EB)),
                                       const SizedBox(width: 2),
                                       Text(
                                         proposal.createdByUserName!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.inter(
                                           fontSize: 9.5,
                                           fontWeight: FontWeight.w600,
@@ -1321,7 +1346,6 @@ class _ProposalMobileCard extends StatelessWidget {
                                     ],
                                   ),
                                 ),
-                              ],
                             ],
                           ),
                         ],
@@ -1349,67 +1373,91 @@ class _ProposalMobileCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 Divider(height: 1, color: isDark ? const Color(0xFF334155) : AppColors.divider),
                 const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: proposal.status.bgColor,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        proposal.status.label,
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: proposal.status.textColor,
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: proposal.status.bgColor,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          proposal.status.label,
+                          style: GoogleFonts.inter(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: proposal.status.textColor,
+                          ),
                         ),
                       ),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      icon: const Icon(Icons.language_rounded, size: 18, color: Color(0xFF059669)),
-                      onPressed: onPreviewWeb,
-                      tooltip: 'Proposta Web',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.link_rounded, size: 18, color: Color(0xFF0284C7)),
-                      onPressed: onCopyLink,
-                      tooltip: 'Copiar Link',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18, color: Color(0xFF25D366)),
-                      onPressed: onWhatsApp,
-                      tooltip: 'WhatsApp',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.picture_as_pdf_outlined, size: 18, color: Color(0xFFDC2626)),
-                      onPressed: onPreviewPdf,
-                      tooltip: 'PDF',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 18, color: Color(0xFF6366F1)),
-                      onPressed: onEdit,
-                      tooltip: 'Editar',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFEF4444)),
-                      onPressed: onDelete,
-                      tooltip: 'Excluir',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                    ),
-                  ],
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.language_rounded,
+                                size: 18, color: Color(0xFF059669)),
+                            onPressed: onPreviewWeb,
+                            tooltip: 'Proposta Web',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                                minWidth: 30, minHeight: 30),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.link_rounded,
+                                size: 18, color: Color(0xFF0284C7)),
+                            onPressed: onCopyLink,
+                            tooltip: 'Copiar Link',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                                minWidth: 30, minHeight: 30),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.chat_bubble_outline_rounded,
+                                size: 18, color: Color(0xFF25D366)),
+                            onPressed: onWhatsApp,
+                            tooltip: 'WhatsApp',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                                minWidth: 30, minHeight: 30),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.picture_as_pdf_outlined,
+                                size: 18, color: Color(0xFFDC2626)),
+                            onPressed: onPreviewPdf,
+                            tooltip: 'PDF',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                                minWidth: 30, minHeight: 30),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.edit_outlined,
+                                size: 18, color: Color(0xFF6366F1)),
+                            onPressed: onEdit,
+                            tooltip: 'Editar',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                                minWidth: 30, minHeight: 30),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline_rounded,
+                                size: 18, color: Color(0xFFEF4444)),
+                            onPressed: onDelete,
+                            tooltip: 'Excluir',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                                minWidth: 30, minHeight: 30),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -2306,16 +2354,21 @@ class _ProposalFormCardState extends State<_ProposalFormCard> {
   }
 
   void _openSolarPlantDialog() {
+    final isMobileDialog = MediaQuery.of(context).size.width < 768;
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (dialogCtx) => Dialog(
         backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        insetPadding: isMobileDialog
+            ? EdgeInsets.zero
+            : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxWidth: 1080,
-            maxHeight: MediaQuery.of(context).size.height * 0.92,
+            maxWidth: isMobileDialog ? double.infinity : 1080,
+            maxHeight: isMobileDialog
+                ? double.infinity
+                : MediaQuery.of(context).size.height * 0.92,
           ),
           child: SingleChildScrollView(
             child: SolarPlantFormCard(
@@ -2351,16 +2404,21 @@ class _ProposalFormCardState extends State<_ProposalFormCard> {
   }
 
   void _openAutomationStudyDialog() {
+    final isMobileDialog = MediaQuery.of(context).size.width < 768;
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (dialogCtx) => Dialog(
         backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        insetPadding: isMobileDialog
+            ? EdgeInsets.zero
+            : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxWidth: 1080,
-            maxHeight: MediaQuery.of(context).size.height * 0.92,
+            maxWidth: isMobileDialog ? double.infinity : 1080,
+            maxHeight: isMobileDialog
+                ? double.infinity
+                : MediaQuery.of(context).size.height * 0.92,
           ),
           child: SingleChildScrollView(
             child: AutomationStudyFormCard(
@@ -3153,23 +3211,32 @@ class _ProposalFormCardState extends State<_ProposalFormCard> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return SingleChildScrollView(
-      padding: EdgeInsets.all(isMobile ? 12 : 32),
+      padding: EdgeInsets.all(isMobile ? 0 : 32),
       child: Center(
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 1040),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E293B) : Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: isDark ? const Color(0xFF334155) : AppColors.border),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-                blurRadius: 16,
-                offset: const Offset(0, 6),
-              ),
-            ],
+          constraints: BoxConstraints(
+            maxWidth: isMobile ? double.infinity : 1040,
           ),
-          padding: EdgeInsets.all(isMobile ? 14 : 32),
+          decoration: isMobile
+              ? null
+              : BoxDecoration(
+                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                      color: isDark ? const Color(0xFF334155) : AppColors.border),
+                  boxShadow: [
+                    BoxShadow(
+                      color:
+                          Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+          padding: EdgeInsets.symmetric(
+            horizontal: isMobile ? 10 : 32,
+            vertical: isMobile ? 12 : 32,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

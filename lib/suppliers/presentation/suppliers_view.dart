@@ -33,14 +33,16 @@ class _SuppliersViewState extends State<SuppliersView> {
     return LayoutBuilder(
       builder: (context, constraints) {
         if (_showForm) {
+          final isMobileForm = constraints.maxWidth < 768;
           return SizedBox(
             width: constraints.maxWidth,
             height: constraints.maxHeight,
-            child: Center(
+            child: Align(
+              alignment: isMobileForm ? Alignment.topCenter : Alignment.center,
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(32),
+                padding: EdgeInsets.all(isMobileForm ? 0 : 32),
                 child: SizedBox(
-                  width: 760,
+                  width: isMobileForm ? constraints.maxWidth : 760,
                   child: _SupplierFormCard(
                     supplier: _editingSupplier,
                     currentUser: widget.currentUser,
@@ -222,7 +224,10 @@ class _SupplierTableViewState extends State<_SupplierTableView> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Padding(
-      padding: EdgeInsets.all(isMobile ? 14 : 32),
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 10 : 32,
+        vertical: isMobile ? 12 : 32,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1165,19 +1170,25 @@ class _SupplierFormCardState extends State<_SupplierFormCard> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
-      padding: EdgeInsets.all(isMobile ? 16 : 36),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: isDark ? const Color(0xFF334155) : AppColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 10 : 36,
+        vertical: isMobile ? 12 : 36,
       ),
+      decoration: isMobile
+          ? null
+          : BoxDecoration(
+              color: isDark ? const Color(0xFF1E293B) : Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                  color: isDark ? const Color(0xFF334155) : AppColors.border),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

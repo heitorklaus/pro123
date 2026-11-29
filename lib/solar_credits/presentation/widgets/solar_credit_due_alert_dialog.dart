@@ -565,36 +565,41 @@ class _SolarCreditDueAlertDialogState extends State<SolarCreditDueAlertDialog> {
               const SizedBox(height: 16),
 
               // Rodapé
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (widget.onOpenSolarCredits != null)
-                    TextButton.icon(
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (widget.onOpenSolarCredits != null)
+                      TextButton.icon(
+                        onPressed: () {
+                          _closeDialog();
+                          widget.onOpenSolarCredits?.call();
+                        },
+                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                        label: const Text('ABRIR MÓDULO CRÉDITOS SOLAR'),
+                      ),
+                    ElevatedButton(
                       onPressed: () {
+                        for (final b in _bills) {
+                          SolarCreditDueAlertDialog._sessionDismissedBillIds
+                              .add(b.id);
+                        }
                         _closeDialog();
-                        widget.onOpenSolarCredits?.call();
                       },
-                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                      label: const Text('ABRIR MÓDULO CRÉDITOS SOLAR'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: isDark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFE2E8F0),
+                        foregroundColor: textPrimary,
+                      ),
+                      child: const Text('FECHAR'),
                     ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: () {
-                      for (final b in _bills) {
-                        SolarCreditDueAlertDialog._sessionDismissedBillIds
-                            .add(b.id);
-                      }
-                      _closeDialog();
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: isDark
-                          ? const Color(0xFF334155)
-                          : const Color(0xFFE2E8F0),
-                      foregroundColor: textPrimary,
-                    ),
-                    child: const Text('FECHAR'),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),

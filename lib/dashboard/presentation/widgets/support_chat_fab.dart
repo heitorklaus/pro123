@@ -116,71 +116,81 @@ class _SupportChatFabState extends State<SupportChatFab> {
               ),
               const SizedBox(height: 10),
             ],
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => setState(() => _menuExpanded = !_menuExpanded),
-                borderRadius: BorderRadius.circular(28),
-                child: Ink(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF6366F1), Color(0xFF10B981)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
+            Builder(
+              builder: (ctx) {
+                final isMobile = MediaQuery.of(ctx).size.width < 768;
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => setState(() => _menuExpanded = !_menuExpanded),
                     borderRadius: BorderRadius.circular(28),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF6366F1).withValues(alpha: 0.35),
-                        blurRadius: 14,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _menuExpanded
-                            ? Icons.close_rounded
-                            : Icons.support_agent_rounded,
-                        color: Colors.white,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Suporte',
-                        style: GoogleFonts.inter(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
+                    child: Ink(
+                      padding: isMobile
+                          ? const EdgeInsets.all(13)
+                          : const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 12),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF6366F1), Color(0xFF10B981)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
                         ),
-                      ),
-                      if (unread > 0 && !_menuExpanded) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEF4444),
-                            borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(28),
+                        boxShadow: [
+                          BoxShadow(
+                            color:
+                                const Color(0xFF6366F1).withValues(alpha: 0.35),
+                            blurRadius: 14,
+                            offset: const Offset(0, 6),
                           ),
-                          child: Text(
-                            '$unread',
-                            style: GoogleFonts.inter(
-                              color: Colors.white,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _menuExpanded
+                                ? Icons.close_rounded
+                                : Icons.support_agent_rounded,
+                            color: Colors.white,
+                            size: isMobile ? 22 : 20,
+                          ),
+                          if (!isMobile) ...[
+                            const SizedBox(width: 8),
+                            Text(
+                              'Suporte',
+                              style: GoogleFonts.inter(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
                             ),
-                          ),
-                        ),
-                      ],
-                    ],
+                          ],
+                          if (unread > 0 && !_menuExpanded) ...[
+                            SizedBox(width: isMobile ? 6 : 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEF4444),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                '$unread',
+                                style: GoogleFonts.inter(
+                                  color: Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
           ],
         );

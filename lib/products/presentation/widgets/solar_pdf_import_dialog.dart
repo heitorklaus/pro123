@@ -391,14 +391,24 @@ class _SolarPdfImportDialogState extends State<SolarPdfImportDialog> {
   @override
   Widget build(BuildContext context) {
     final currencyFormat = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
+    final screenSize = MediaQuery.of(context).size;
+    final isMobile = screenSize.width < 768;
 
     return Dialog(
       backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      insetPadding: isMobile
+          ? EdgeInsets.zero
+          : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(isMobile ? 0 : 20),
+      ),
       child: Container(
-        width: 880,
-        height: 700,
-        padding: const EdgeInsets.all(28),
+        width: isMobile ? screenSize.width : 880,
+        height: isMobile ? screenSize.height : 700,
+        padding: EdgeInsets.symmetric(
+          horizontal: isMobile ? 10 : 28,
+          vertical: isMobile ? 12 : 28,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -429,17 +439,19 @@ class _SolarPdfImportDialogState extends State<SolarPdfImportDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
                             'Importador de Usina Solar com IA Gemini Vision',
                             style: GoogleFonts.outfit(
-                              fontSize: 20,
+                              fontSize: isMobile ? 16 : 20,
                               fontWeight: FontWeight.bold,
                               color: const Color(0xFF0F172A),
                             ),
                           ),
-                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                             decoration: BoxDecoration(
