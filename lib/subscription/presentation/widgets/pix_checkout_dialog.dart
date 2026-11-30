@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../data/services/pagarme_checkout_service.dart';
 import '../../data/services/subscription_service.dart';
@@ -630,23 +631,26 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
             child: Column(
               children: [
                 Container(
-                  width: 180,
-                  height: 180,
+                  width: 190,
+                  height: 190,
+                  padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
+                    color: Colors.white,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: const Color(0xFFCBD5E1)),
                   ),
-                  clipBehavior: Clip.antiAlias,
-                  child: _pixOrder!.qrCodeUrl.isNotEmpty
-                      ? Image.network(
-                          _pixOrder!.qrCodeUrl,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) => const Center(
-                            child: Icon(
-                              Icons.qr_code_2_rounded,
-                              size: 96,
-                              color: Color(0xFF0F172A),
-                            ),
+                  child: _pixOrder!.qrCode.isNotEmpty
+                      ? QrImageView(
+                          data: _pixOrder!.qrCode,
+                          version: QrVersions.auto,
+                          backgroundColor: Colors.white,
+                          eyeStyle: const QrEyeStyle(
+                            eyeShape: QrEyeShape.square,
+                            color: Color(0xFF0F172A),
+                          ),
+                          dataModuleStyle: const QrDataModuleStyle(
+                            dataModuleShape: QrDataModuleShape.square,
+                            color: Color(0xFF0F172A),
                           ),
                         )
                       : const Center(

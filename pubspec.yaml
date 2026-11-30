@@ -33,6 +33,7 @@ dependencies:
   image: 4.9.2
   record: ^6.0.0
   audioplayers: ^6.1.0
+  qr_flutter: ^4.1.0
 
 dev_dependencies:
   flutter_test:
