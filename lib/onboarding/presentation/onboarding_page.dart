@@ -1687,6 +1687,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
       ),
       padding: const EdgeInsets.all(28),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Linha de Badges Superiores
@@ -2088,7 +2089,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
             ],
           ),
 
-          const Spacer(),
           const SizedBox(height: 20),
 
           // Botão Assinar
@@ -2251,7 +2251,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
           _buildFuturisticFeatureRow('Contador de dias no painel para assinar quando quiser', isPro: false),
           _buildFuturisticFeatureRow('Sem compromisso e sem cobranças automáticas', isPro: false),
 
-          const Spacer(),
           const SizedBox(height: 20),
 
           // Botão Usar Grátis
