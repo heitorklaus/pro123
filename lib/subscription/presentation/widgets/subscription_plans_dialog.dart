@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/services/subscription_service.dart';
+import '../../../settings/data/services/system_settings_service.dart';
+import '../../../settings/domain/models/plan_cost_policy.dart';
 import '../../../settings/presentation/widgets/plan_benefits_table_dialog.dart';
 import 'pix_checkout_dialog.dart';
 
@@ -27,12 +29,62 @@ class SubscriptionPlansDialog extends StatefulWidget {
 
 class _SubscriptionPlansDialogState extends State<SubscriptionPlansDialog> {
   SubscriptionPlan _selectedPlan = SubscriptionPlan.monthly;
+  String _selectedTierId = 'premium';
+  List<PlanCatalogItem> _plans = PlanCostPolicy.plansCatalog
+      .where((p) => p.isActive)
+      .toList();
+
+  @override
+  void initState() {
+    super.initState();
+    if (_plans.isEmpty) {
+      _plans = PlanCostPolicy.defaultCatalog();
+    }
+    _selectedTierId = _plans.first.id;
+    _loadLatestPlans();
+  }
+
+  Future<void> _loadLatestPlans() async {
+    try {
+      final cfg = await SystemSettingsService.getGlobalConfig();
+      if (!mounted) return;
+      final active = cfg.effectivePlansCatalog.where((p) => p.isActive).toList();
+      if (active.isNotEmpty) {
+        setState(() {
+          _plans = active;
+          if (!_plans.any((p) => p.id == _selectedTierId)) {
+            _selectedTierId = _plans.first.id;
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  PlanCatalogItem get _currentTier => _plans.firstWhere(
+        (p) => p.id == _selectedTierId,
+        orElse: () => _plans.first,
+      );
+
+  double get _monthlyPrice => _currentTier.monthlyPriceBrl;
+  double get _semiannualPrice =>
+      double.parse((_monthlyPrice * 6 * 0.76).toStringAsFixed(2));
+  double get _exactPrice =>
+      _selectedPlan == SubscriptionPlan.monthly ? _monthlyPrice : _semiannualPrice;
+
+  String _fmtBrl(double v) =>
+      'R\$ ${v.toStringAsFixed(2).replaceAll('.', ',')}';
 
   void _proceedToPix() {
+    final isMonthly = _selectedPlan == SubscriptionPlan.monthly;
+    final tier = _currentTier;
     Navigator.of(context).pop();
     PixCheckoutDialog.show(
       context,
       plan: _selectedPlan,
+      customPriceBrl: _exactPrice,
+      customPlanTitle:
+          'Plano TAOS ${tier.title} (${isMonthly ? 'Mensal' : 'Semestral'})',
+      tierId: tier.id,
       onSuccess: widget.onSubscribed,
     );
   }
@@ -181,6 +233,68 @@ class _SubscriptionPlansDialogState extends State<SubscriptionPlansDialog> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        // Seletor dinâmico de Plano (PREMIUM, GOLD, DIAMOND + Customizados)
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.center,
+                          children: _plans.map((item) {
+                            final selected = item.id == _currentTier.id;
+                            final color = Color(item.colorHex);
+                            return InkWell(
+                              onTap: () =>
+                                  setState(() => _selectedTierId = item.id),
+                              borderRadius: BorderRadius.circular(12),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 9,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? color.withValues(alpha: 0.12)
+                                      : const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: selected
+                                        ? color
+                                        : const Color(0xFFE2E8F0),
+                                    width: selected ? 1.8 : 1.0,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        color: color,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '${item.title} • ${_fmtBrl(item.monthlyPriceBrl)}',
+                                      style: GoogleFonts.inter(
+                                        fontSize: 12,
+                                        fontWeight: selected
+                                            ? FontWeight.w800
+                                            : FontWeight.w600,
+                                        color: selected
+                                            ? const Color(0xFF0F172A)
+                                            : const Color(0xFF475569),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 14),
+
                         // Seletor de Frequência (Mensal vs Semestral)
                         Container(
                           padding: const EdgeInsets.all(4),
@@ -220,7 +334,7 @@ class _SubscriptionPlansDialogState extends State<SubscriptionPlansDialog> {
                                     child: isDesktop
                                         ? Center(
                                             child: Text(
-                                              'MENSAL • R\$ 99,00',
+                                              'MENSAL • ${_fmtBrl(_monthlyPrice)}',
                                               style: GoogleFonts.inter(
                                                 fontSize: 13,
                                                 fontWeight: isMonthly
@@ -249,7 +363,7 @@ class _SubscriptionPlansDialogState extends State<SubscriptionPlansDialog> {
                                               ),
                                               const SizedBox(height: 2),
                                               Text(
-                                                'R\$ 99,00',
+                                                _fmtBrl(_monthlyPrice),
                                                 style: GoogleFonts.inter(
                                                   fontSize: 12.5,
                                                   fontWeight: isMonthly
@@ -297,7 +411,7 @@ class _SubscriptionPlansDialogState extends State<SubscriptionPlansDialog> {
                                                 MainAxisAlignment.center,
                                             children: [
                                               Text(
-                                                'SEMESTRAL • R\$ 450,00',
+                                                'SEMESTRAL • ${_fmtBrl(_semiannualPrice)}',
                                                 style: GoogleFonts.inter(
                                                   fontSize: 13,
                                                   fontWeight: !isMonthly
@@ -383,7 +497,7 @@ class _SubscriptionPlansDialogState extends State<SubscriptionPlansDialog> {
                                               ),
                                               const SizedBox(height: 2),
                                               Text(
-                                                'R\$ 450,00',
+                                                _fmtBrl(_semiannualPrice),
                                                 style: GoogleFonts.inter(
                                                   fontSize: 12.5,
                                                   fontWeight: !isMonthly
@@ -427,8 +541,8 @@ class _SubscriptionPlansDialogState extends State<SubscriptionPlansDialog> {
                                   children: [
                                     Text(
                                       isMonthly
-                                          ? 'Plano Mensal Pro'
-                                          : 'Plano Semestral Pro (6 meses)',
+                                          ? 'Plano ${_currentTier.title} Mensal'
+                                          : 'Plano ${_currentTier.title} Semestral (6 meses)',
                                       style: GoogleFonts.outfit(
                                         fontSize: isDesktop ? 17 : 15.5,
                                         fontWeight: FontWeight.w700,
@@ -438,8 +552,8 @@ class _SubscriptionPlansDialogState extends State<SubscriptionPlansDialog> {
                                     const SizedBox(height: 4),
                                     Text(
                                       isMonthly
-                                          ? 'Renovação mensal flexível sem fidelidade'
-                                          : 'Equivalente a R\$ 75,00/mês (Economize R\$ 144,00)',
+                                          ? '${_currentTier.monthlyPdfAnalyses} PDFs/mês • ${_currentTier.monthlyWhatsAppProposals} WhatsApp/mês • ${_currentTier.monthlyUploadMb} MB'
+                                          : 'Equivalente a ${_fmtBrl(_semiannualPrice / 6)}/mês (Economize ${_fmtBrl((_monthlyPrice * 6) - _semiannualPrice)})',
                                       style: GoogleFonts.inter(
                                         fontSize: isDesktop ? 12.5 : 11.5,
                                         color: isMonthly
@@ -459,7 +573,7 @@ class _SubscriptionPlansDialogState extends State<SubscriptionPlansDialog> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
-                                    isMonthly ? 'R\$ 99,00' : 'R\$ 450,00',
+                                    _fmtBrl(_exactPrice),
                                     style: GoogleFonts.outfit(
                                       fontSize: isDesktop ? 26 : 22,
                                       fontWeight: FontWeight.w800,
@@ -515,9 +629,7 @@ class _SubscriptionPlansDialogState extends State<SubscriptionPlansDialog> {
                             label: FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Text(
-                                isMonthly
-                                    ? 'PAGAR COM PIX • R\$ 99,00'
-                                    : 'PAGAR COM PIX • R\$ 450,00',
+                                'PAGAR AGORA • ${_fmtBrl(_exactPrice)}',
                                 style: GoogleFonts.inter(
                                     fontSize: 14, fontWeight: FontWeight.w700),
                               ),
