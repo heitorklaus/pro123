@@ -145,8 +145,36 @@ class PagarmeCheckoutService {
           if (name.isEmpty) name = (data['name'] ?? '').toString().trim();
           if (email.isEmpty) email = (data['email'] ?? '').toString().trim();
           if (phone.isEmpty) phone = (data['phone'] ?? '').toString().trim();
+          if (doc.isEmpty) {
+            doc = (data['document'] ?? data['cpf'] ?? data['cnpj'] ?? '')
+                .toString()
+                .trim();
+          }
           final cId = (data['companyId'] ?? '').toString().trim();
           if (cId.isNotEmpty) companyId = cId;
+        }
+      } catch (_) {}
+    }
+
+    if (companyId.isNotEmpty) {
+      try {
+        final compDoc = await FirebaseFirestore.instance
+            .collection('companies')
+            .doc(companyId)
+            .get()
+            .timeout(const Duration(seconds: 4));
+        final comp = compDoc.data();
+        if (comp != null) {
+          if (doc.isEmpty) {
+            doc = (comp['document'] ?? comp['cnpj'] ?? comp['cpf'] ?? '')
+                .toString()
+                .trim();
+          }
+          if (name.isEmpty) {
+            name = (comp['name'] ?? comp['tradeName'] ?? '').toString().trim();
+          }
+          if (email.isEmpty) email = (comp['email'] ?? '').toString().trim();
+          if (phone.isEmpty) phone = (comp['phone'] ?? '').toString().trim();
         }
       } catch (_) {}
     }
@@ -162,6 +190,11 @@ class PagarmeCheckoutService {
       'customerDocument': doc,
       'customerPhone': phone,
     };
+  }
+
+  static Future<String> getSavedCustomerDocument() async {
+    final payload = await _loadCustomerPayload();
+    return (payload['customerDocument'] ?? '').toString().trim();
   }
 
   static Future<PagarmePixOrderResult> createPixOrder({
@@ -208,12 +241,22 @@ class PagarmeCheckoutService {
       );
     }
 
+    final qrCode = (data['qrCode'] ?? '').toString().trim();
+    final qrCodeUrl = (data['qrCodeUrl'] ?? '').toString().trim();
+    final status = (data['status'] ?? 'pending').toString().trim().toLowerCase();
+
+    if (qrCode.isEmpty || status == 'failed') {
+      throw Exception(
+        'O Pagar.me não conseguiu gerar o QR Code PIX (verifique se o CPF/CNPJ informado é válido).',
+      );
+    }
+
     return PagarmePixOrderResult(
       orderId: (data['orderId'] ?? '').toString(),
       chargeId: (data['chargeId'] ?? '').toString(),
-      status: (data['status'] ?? 'pending').toString(),
-      qrCode: (data['qrCode'] ?? '').toString(),
-      qrCodeUrl: (data['qrCodeUrl'] ?? '').toString(),
+      status: status,
+      qrCode: qrCode,
+      qrCodeUrl: qrCodeUrl,
       expiresAt: DateTime.tryParse((data['expiresAt'] ?? '').toString()),
     );
   }

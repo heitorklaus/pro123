@@ -54,6 +54,8 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
   bool _showApiConfig = false;
   final _apiUrlController = TextEditingController();
   bool _savingApiUrl = false;
+  bool _needsDocumentForPix = false;
+  final _pixDocController = TextEditingController();
 
   // Estado Cartão de Crédito
   final _cardFormKey = GlobalKey<FormState>();
@@ -77,6 +79,7 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
     _countdownTimer?.cancel();
     _pollTimer?.cancel();
     _apiUrlController.dispose();
+    _pixDocController.dispose();
     _holderController.dispose();
     _numberController.dispose();
     _expiryController.dispose();
@@ -85,7 +88,7 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
     super.dispose();
   }
 
-  Future<void> _initPixOrder() async {
+  Future<void> _initPixOrder({String? overrideDocument}) async {
     _countdownTimer?.cancel();
     _pollTimer?.cancel();
     if (!mounted) return;
@@ -93,11 +96,37 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
       _isLoadingPix = true;
       _pixError = null;
       _pixOrder = null;
+      _needsDocumentForPix = false;
     });
 
     try {
+      var docToUse = (overrideDocument ?? _pixDocController.text)
+          .replaceAll(RegExp(r'\D'), '');
+      if (docToUse.isEmpty) {
+        final savedDoc =
+            await PagarmeCheckoutService.getSavedCustomerDocument();
+        docToUse = savedDoc.replaceAll(RegExp(r'\D'), '');
+      }
+
+      if (docToUse.length != 11 && docToUse.length != 14) {
+        if (!mounted) return;
+        setState(() {
+          _isLoadingPix = false;
+          _needsDocumentForPix = true;
+        });
+        return;
+      }
+
+      if (_pixDocController.text.trim().isEmpty) {
+        _pixDocController.text = docToUse;
+      }
+      if (_docController.text.trim().isEmpty) {
+        _docController.text = docToUse;
+      }
+
       final result = await PagarmeCheckoutService.createPixOrder(
         plan: widget.plan,
+        customerDocument: docToUse,
       );
       if (!mounted) return;
 
@@ -551,6 +580,8 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
               ],
             ),
           )
+        else if (_needsDocumentForPix)
+          _buildPixDocumentPromptCard()
         else if (_pixError != null)
           _buildPixErrorCard()
         else if (_pixOrder != null) ...[
@@ -702,6 +733,96 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
           ),
         ],
       ],
+    );
+  }
+
+  Widget _buildPixDocumentPromptCard() {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFCBD5E1)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.badge_outlined, color: Color(0xFF0F172A)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Informe seu CPF ou CNPJ para emitir o PIX',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'O Banco Central e o Pagar.me exigem um CPF ou CNPJ válido para gerar o QR Code PIX.',
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              color: const Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _pixDocController,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(14),
+            ],
+            decoration: _cardInputDecoration(
+              'CPF (11 dígitos) ou CNPJ (14 dígitos)',
+              Icons.badge_outlined,
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 46,
+            child: ElevatedButton.icon(
+              onPressed: () {
+                final digits =
+                    _pixDocController.text.replaceAll(RegExp(r'\D'), '');
+                if (digits.length != 11 && digits.length != 14) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido.',
+                      ),
+                      backgroundColor: Color(0xFFEF4444),
+                    ),
+                  );
+                  return;
+                }
+                _initPixOrder(overrideDocument: digits);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+              label: Text(
+                'GERAR QR CODE PIX',
+                style: GoogleFonts.inter(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
