@@ -751,23 +751,17 @@ class _LoginPageState extends State<LoginPage>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildFeatureItem(
-          imagePath:
-              'assets/images/login/1c8a4419-fd65-4c57-8cb3-eef633a90ebc.png',
-          fallbackIcon: Icons.description_rounded,
+          icon: Icons.description_outlined,
           title: 'Propostas\nprofissionais',
         ),
-        const SizedBox(width: 24),
+        const SizedBox(width: 26),
         _buildFeatureItem(
-          imagePath:
-              'assets/images/login/2e695fb0-67d2-4269-a8c0-3cd8a94ed006.png',
-          fallbackIcon: Icons.psychology_rounded,
-          title: 'IA \n integrada\n',
+          icon: Icons.psychology_outlined,
+          title: 'IA\nintegrada',
         ),
-        const SizedBox(width: 24),
+        const SizedBox(width: 26),
         _buildFeatureItem(
-          imagePath:
-              'assets/images/login/b69f61f1-663b-4cc4-981a-1b4f51844277.png',
-          fallbackIcon: Icons.bar_chart_rounded,
+          icon: Icons.bar_chart_rounded,
           title: 'Gestão\ncompleta',
         ),
       ],
@@ -775,39 +769,56 @@ class _LoginPageState extends State<LoginPage>
   }
 
   Widget _buildFeatureItem({
-    required String imagePath,
-    required IconData fallbackIcon,
+    required IconData icon,
     required String title,
   }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        SizedBox(
-          width: 56,
-          height: 56,
-          child: Image.asset(
-            imagePath,
-            fit: BoxFit.contain,
-            filterQuality: FilterQuality.high,
-            errorBuilder: (_, __, ___) => Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFF0B162C),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                    color: const Color(0xFF00E5FF).withValues(alpha: 0.5)),
+        Container(
+          width: 68,
+          height: 68,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF0E1D3A), Color(0xFF081226)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: const Color(0xFF22D3EE).withValues(alpha: 0.65),
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF06B6D4).withValues(alpha: 0.22),
+                blurRadius: 16,
+                spreadRadius: 1,
               ),
-              child:
-                  Icon(fallbackIcon, color: const Color(0xFF00E5FF), size: 26),
+            ],
+          ),
+          child: Center(
+            child: ShaderMask(
+              shaderCallback: (bounds) => const LinearGradient(
+                colors: [Color(0xFF38BDF8), Color(0xFF22D3EE)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ).createShader(bounds),
+              child: Icon(
+                icon,
+                color: Colors.white,
+                size: 36,
+              ),
             ),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 11),
         Text(
           title,
           textAlign: TextAlign.center,
           style: GoogleFonts.inter(
-            fontSize: 12,
+            fontSize: 12.5,
             fontWeight: FontWeight.w600,
             color: const Color(0xFFE2E8F0),
             height: 1.25,
