@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../products/domain/models/product_model.dart';
@@ -9,8 +10,13 @@ class SettingsService {
   static const _isFixedSectorKey = 'mavis_crm_is_fixed_sector';
   static const _hasOnboardingKey = 'mavis_crm_has_completed_onboarding';
 
+  static String _scopedOnboardingKey(String? userId) {
+    final uid = (userId ?? FirebaseAuth.instance.currentUser?.uid ?? '').trim();
+    return uid.isNotEmpty ? '${_hasOnboardingKey}_$uid' : _hasOnboardingKey;
+  }
+
   /// Retorna se o usuário já realizou a configuração inicial de ramo
-  /// Consulta o Banco de Dados (Firestore) e as preferências locais
+  /// Consulta o Banco de Dados (Firestore) e as preferências locais por UID
   static Future<bool> hasCompletedOnboarding({String? companyId, String? userId}) async {
     try {
       final inDb = await CompanyService.hasCompletedOnboarding(
@@ -18,22 +24,22 @@ class SettingsService {
         userId: userId,
       );
       if (inDb) {
-        await setCompletedOnboarding(true);
+        await setCompletedOnboarding(true, userId: userId);
         return true;
       }
 
-      final prefs = await SharedPreferences.getInstance();
-      return prefs.getBool(_hasOnboardingKey) ?? false;
+      return false;
     } catch (_) {
       return false;
     }
   }
 
   /// Define que o usuário concluiu a configuração de ramo inicial
-  static Future<void> setCompletedOnboarding(bool completed) async {
+  static Future<void> setCompletedOnboarding(bool completed, {String? userId}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_hasOnboardingKey, completed);
+      await prefs.remove(_hasOnboardingKey);
+      await prefs.setBool(_scopedOnboardingKey(userId), completed);
     } catch (_) {}
   }
 

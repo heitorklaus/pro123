@@ -212,16 +212,12 @@ class CompanyService {
 
   /// Verifica se o usuário ou a empresa já definiram e salvaram o nicho no Banco de Dados
   static Future<bool> hasCompletedOnboarding({String? companyId, String? userId}) async {
+    final uid = userId ?? FirebaseAuth.instance.currentUser?.uid;
+    final userCacheKey = (uid != null && uid.isNotEmpty)
+        ? 'mavis_crm_has_completed_onboarding_$uid'
+        : null;
     try {
-      // 0. Checagem prioritária no SharedPreferences local
-      final prefs = await SharedPreferences.getInstance();
-      final localCompleted = prefs.getBool('mavis_crm_has_completed_onboarding') ?? false;
-      if (localCompleted) {
-        return true;
-      }
-
       final cid = await getEffectiveCompanyId(companyId);
-      final uid = userId ?? FirebaseAuth.instance.currentUser?.uid;
 
       // 1. Checa no documento da empresa no Firestore
       if (cid != null && cid.isNotEmpty) {
@@ -263,12 +259,13 @@ class CompanyService {
         }
       }
 
-      // Se não completou a configuração da empresa no Firestore, retorna false para manter no onboarding
+      // Se não completou no Firestore, retorna false para manter no onboarding
       return false;
     } catch (e) {
       debugPrint('[CompanyService] Erro ao verificar nicho no Firestore: $e');
+      if (userCacheKey == null) return false;
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getBool('mavis_crm_has_completed_onboarding') ?? false;
+      return prefs.getBool(userCacheKey) ?? false;
     }
   }
 

@@ -197,6 +197,61 @@ class PagarmeCheckoutService {
     return (payload['customerDocument'] ?? '').toString().trim();
   }
 
+  static Future<({String name, String email, String document, String phone})>
+      getSavedCustomerProfile() async {
+    final payload = await _loadCustomerPayload();
+    return (
+      name: (payload['customerName'] ?? '').toString().trim(),
+      email: (payload['customerEmail'] ?? '').toString().trim(),
+      document: (payload['customerDocument'] ?? '').toString().trim(),
+      phone: (payload['customerPhone'] ?? '').toString().trim(),
+    );
+  }
+
+  static bool isValidCpfOrCnpj(String raw) {
+    final digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (digits.length == 11) {
+      if (RegExp(r'^(\d)\1{10}$').hasMatch(digits)) return false;
+      int sum1 = 0;
+      for (int i = 0; i < 9; i++) {
+        sum1 += int.parse(digits[i]) * (10 - i);
+      }
+      int d1 = (sum1 * 10) % 11;
+      if (d1 == 10) d1 = 0;
+      if (d1 != int.parse(digits[9])) return false;
+
+      int sum2 = 0;
+      for (int i = 0; i < 10; i++) {
+        sum2 += int.parse(digits[i]) * (11 - i);
+      }
+      int d2 = (sum2 * 10) % 11;
+      if (d2 == 10) d2 = 0;
+      return d2 == int.parse(digits[10]);
+    }
+
+    if (digits.length == 14) {
+      if (RegExp(r'^(\d)\1{13}$').hasMatch(digits)) return false;
+      const w1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+      const w2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+      int s1 = 0;
+      for (int i = 0; i < 12; i++) {
+        s1 += int.parse(digits[i]) * w1[i];
+      }
+      final r1 = s1 % 11;
+      final d1 = r1 < 2 ? 0 : 11 - r1;
+      if (d1 != int.parse(digits[12])) return false;
+
+      int s2 = 0;
+      for (int i = 0; i < 13; i++) {
+        s2 += int.parse(digits[i]) * w2[i];
+      }
+      final r2 = s2 % 11;
+      final d2 = r2 < 2 ? 0 : 11 - r2;
+      return d2 == int.parse(digits[13]);
+    }
+    return false;
+  }
+
   static Future<PagarmePixOrderResult> createPixOrder({
     required SubscriptionPlan plan,
     double? customAmountBrl,

@@ -75,7 +75,9 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
   final _apiUrlController = TextEditingController();
   bool _savingApiUrl = false;
   bool _needsDocumentForPix = false;
+  final _pixNameController = TextEditingController();
   final _pixDocController = TextEditingController();
+  final _pixPhoneController = TextEditingController();
 
   // Estado Cartão de Crédito
   final _cardFormKey = GlobalKey<FormState>();
@@ -99,7 +101,9 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
     _countdownTimer?.cancel();
     _pollTimer?.cancel();
     _apiUrlController.dispose();
+    _pixNameController.dispose();
     _pixDocController.dispose();
+    _pixPhoneController.dispose();
     _holderController.dispose();
     _numberController.dispose();
     _expiryController.dispose();
@@ -108,7 +112,11 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
     super.dispose();
   }
 
-  Future<void> _initPixOrder({String? overrideDocument}) async {
+  Future<void> _initPixOrder({
+    String? overrideName,
+    String? overrideDocument,
+    String? overridePhone,
+  }) async {
     _countdownTimer?.cancel();
     _pollTimer?.cancel();
     if (!mounted) return;
@@ -120,15 +128,43 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
     });
 
     try {
+      var nameToUse = (overrideName ?? _pixNameController.text).trim();
       var docToUse = (overrideDocument ?? _pixDocController.text)
           .replaceAll(RegExp(r'\D'), '');
-      if (docToUse.isEmpty) {
-        final savedDoc =
-            await PagarmeCheckoutService.getSavedCustomerDocument();
-        docToUse = savedDoc.replaceAll(RegExp(r'\D'), '');
+      var phoneToUse = (overridePhone ?? _pixPhoneController.text)
+          .replaceAll(RegExp(r'\D'), '');
+
+      if (nameToUse.isEmpty || docToUse.isEmpty || phoneToUse.isEmpty) {
+        final profile = await PagarmeCheckoutService.getSavedCustomerProfile();
+        if (nameToUse.isEmpty && profile.name != 'Cliente TAOS CRM') {
+          nameToUse = profile.name;
+        }
+        if (docToUse.isEmpty) {
+          docToUse = profile.document.replaceAll(RegExp(r'\D'), '');
+        }
+        if (phoneToUse.isEmpty) {
+          phoneToUse = profile.phone.replaceAll(RegExp(r'\D'), '');
+        }
       }
 
-      if (docToUse.length != 11 && docToUse.length != 14) {
+      if (nameToUse.isNotEmpty && _pixNameController.text.trim().isEmpty) {
+        _pixNameController.text = nameToUse;
+      }
+      if (docToUse.isNotEmpty && _pixDocController.text.trim().isEmpty) {
+        _pixDocController.text = docToUse;
+      }
+      if (phoneToUse.isNotEmpty && _pixPhoneController.text.trim().isEmpty) {
+        _pixPhoneController.text = phoneToUse;
+      }
+      if (docToUse.isNotEmpty && _docController.text.trim().isEmpty) {
+        _docController.text = docToUse;
+      }
+
+      final hasValidDoc = PagarmeCheckoutService.isValidCpfOrCnpj(docToUse);
+      final hasValidPhone = phoneToUse.length >= 10;
+      final hasValidName = nameToUse.trim().length >= 3;
+
+      if (!hasValidDoc || !hasValidPhone || !hasValidName) {
         if (!mounted) return;
         setState(() {
           _isLoadingPix = false;
@@ -137,18 +173,13 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
         return;
       }
 
-      if (_pixDocController.text.trim().isEmpty) {
-        _pixDocController.text = docToUse;
-      }
-      if (_docController.text.trim().isEmpty) {
-        _docController.text = docToUse;
-      }
-
       final result = await PagarmeCheckoutService.createPixOrder(
         plan: widget.plan,
         customAmountBrl: _effectivePrice,
         customPlanTitle: _effectiveTitle,
+        customerName: nameToUse,
         customerDocument: docToUse,
+        customerPhone: phoneToUse,
       );
       if (!mounted) return;
 
@@ -789,13 +820,13 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
         children: [
           Row(
             children: [
-              const Icon(Icons.badge_outlined, color: Color(0xFF0F172A)),
+              const Icon(Icons.verified_user_outlined, color: Color(0xFF0F172A)),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Informe seu CPF ou CNPJ para emitir o PIX',
+                  'Dados do Pagador para Emissão do PIX',
                   style: GoogleFonts.inter(
-                    fontSize: 13,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                     color: const Color(0xFF0F172A),
                   ),
@@ -805,13 +836,22 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
           ),
           const SizedBox(height: 6),
           Text(
-            'O Banco Central e o Pagar.me exigem um CPF ou CNPJ válido para gerar o QR Code PIX.',
+            'Informe um Nome, CPF/CNPJ válido e Telefone com DDD para o Pagar.me gerar o QR Code PIX.',
             style: GoogleFonts.inter(
               fontSize: 12,
               color: const Color(0xFF64748B),
             ),
           ),
           const SizedBox(height: 12),
+          TextField(
+            controller: _pixNameController,
+            textCapitalization: TextCapitalization.words,
+            decoration: _cardInputDecoration(
+              'Nome completo ou Razão Social',
+              Icons.person_outline_rounded,
+            ),
+          ),
+          const SizedBox(height: 10),
           TextField(
             controller: _pixDocController,
             keyboardType: TextInputType.number,
@@ -824,25 +864,66 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
               Icons.badge_outlined,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _pixPhoneController,
+            keyboardType: TextInputType.phone,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(11),
+            ],
+            decoration: _cardInputDecoration(
+              'Telefone / WhatsApp com DDD (ex: 11999999999)',
+              Icons.phone_outlined,
+            ),
+          ),
+          const SizedBox(height: 14),
           SizedBox(
-            height: 46,
+            height: 48,
             child: ElevatedButton.icon(
               onPressed: () {
-                final digits =
+                final name = _pixNameController.text.trim();
+                final docDigits =
                     _pixDocController.text.replaceAll(RegExp(r'\D'), '');
-                if (digits.length != 11 && digits.length != 14) {
+                final phoneDigits =
+                    _pixPhoneController.text.replaceAll(RegExp(r'\D'), '');
+
+                if (name.length < 3) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Informe o nome completo do pagador.'),
+                      backgroundColor: Color(0xFFEF4444),
+                    ),
+                  );
+                  return;
+                }
+                if (!PagarmeCheckoutService.isValidCpfOrCnpj(docDigits)) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text(
-                        'Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido.',
+                        'CPF ou CNPJ inválido. Confira os dígitos informados.',
                       ),
                       backgroundColor: Color(0xFFEF4444),
                     ),
                   );
                   return;
                 }
-                _initPixOrder(overrideDocument: digits);
+                if (phoneDigits.length < 10) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Informe um telefone válido com DDD (10 ou 11 dígitos).',
+                      ),
+                      backgroundColor: Color(0xFFEF4444),
+                    ),
+                  );
+                  return;
+                }
+                _initPixOrder(
+                  overrideName: name,
+                  overrideDocument: docDigits,
+                  overridePhone: phoneDigits,
+                );
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF10B981),
@@ -898,6 +979,18 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
             spacing: 8,
             runSpacing: 8,
             children: [
+              ElevatedButton.icon(
+                onPressed: () => setState(() {
+                  _pixError = null;
+                  _needsDocumentForPix = true;
+                }),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF10B981),
+                  foregroundColor: Colors.white,
+                ),
+                icon: const Icon(Icons.edit_rounded, size: 16),
+                label: const Text('Alterar CPF / Telefone'),
+              ),
               ElevatedButton.icon(
                 onPressed: _initPixOrder,
                 style: ElevatedButton.styleFrom(
