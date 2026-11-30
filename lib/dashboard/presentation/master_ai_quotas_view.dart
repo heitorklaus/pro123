@@ -7,6 +7,7 @@ import '../../auth/domain/models/user_model.dart';
 import '../../settings/data/services/ai_usage_telemetry_service.dart';
 import '../../settings/data/services/system_settings_service.dart';
 import '../../settings/domain/models/global_system_config.dart';
+import '../../settings/domain/models/plan_cost_policy.dart';
 
 /// Painel Master exclusivo (`heitorklaus@hotmail.com`) para:
 /// - Visão em tempo real de tokens e custo aproximado em R$ (Web + WhatsApp)
@@ -45,6 +46,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
   double _supportMediaLimitMb = 10.0;
   int _supportTextQuota = 100;
   String _companySortMode = 'recent'; // 'recent' | 'top_today' | 'top_month'
+  List<PlanCatalogItem> _plansCatalog = PlanCostPolicy.defaultCatalog();
 
   final _brlFmt = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
   final _numFmt = NumberFormat.decimalPattern('pt_BR');
@@ -98,6 +100,7 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
       _premiumBrlCtrl.text = cfg.premiumDailyBrl.toStringAsFixed(2);
       _goldBrlCtrl.text = cfg.goldDailyBrl.toStringAsFixed(2);
       _diamondBrlCtrl.text = cfg.diamondDailyBrl.toStringAsFixed(2);
+      _plansCatalog = List<PlanCatalogItem>.from(cfg.effectivePlansCatalog);
       _isLoadingConfig = false;
     });
   }
@@ -153,6 +156,19 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
   Future<void> _saveConfig({bool silentToast = false}) async {
     setState(() => _isSaving = true);
     try {
+      final premiumTokens =
+          int.tryParse(_premiumTokensCtrl.text.trim()) ?? 300000;
+      final goldTokens = int.tryParse(_goldTokensCtrl.text.trim()) ?? 750000;
+      final diamondTokens =
+          int.tryParse(_diamondTokensCtrl.text.trim()) ?? 2000000;
+
+      final syncedCatalog = _plansCatalog.map((p) {
+        if (p.id == 'premium') return p.copyWith(dailyTokens: premiumTokens);
+        if (p.id == 'gold') return p.copyWith(dailyTokens: goldTokens);
+        if (p.id == 'diamond') return p.copyWith(dailyTokens: diamondTokens);
+        return p;
+      }).toList();
+
       final updated = _config.copyWith(
         defaultDailyAiQuota: _aiAnalysesQuota,
         defaultMaxSellersPerCompany: _maxSellers,
@@ -161,17 +177,16 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
         usdToBrlRate: _currentUsdRate,
         geminiInputUsdPer1M: _currentInUsd,
         geminiOutputUsdPer1M: _currentOutUsd,
-        premiumDailyTokens:
-            int.tryParse(_premiumTokensCtrl.text.trim()) ?? 300000,
-        goldDailyTokens: int.tryParse(_goldTokensCtrl.text.trim()) ?? 750000,
-        diamondDailyTokens:
-            int.tryParse(_diamondTokensCtrl.text.trim()) ?? 2000000,
+        premiumDailyTokens: premiumTokens,
+        goldDailyTokens: goldTokens,
+        diamondDailyTokens: diamondTokens,
         premiumDailyBrl:
             double.tryParse(_premiumBrlCtrl.text.replaceAll(',', '.')) ?? 0.0,
         goldDailyBrl:
             double.tryParse(_goldBrlCtrl.text.replaceAll(',', '.')) ?? 0.0,
         diamondDailyBrl:
             double.tryParse(_diamondBrlCtrl.text.replaceAll(',', '.')) ?? 0.0,
+        plansCatalog: syncedCatalog,
       );
       await SystemSettingsService.saveGlobalConfig(
         updated,
@@ -1076,23 +1091,23 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                                 if (!isMaster) ...[
                                   const SizedBox(width: 8),
                                   DropdownButton<String>(
-                                    value: ['premium', 'gold', 'diamond']
-                                            .contains(r.owner.aiPlanTier
-                                                .toLowerCase())
+                                    value: _plansCatalog
+                                            .any((p) =>
+                                                p.id ==
+                                                r.owner.aiPlanTier
+                                                    .toLowerCase())
                                         ? r.owner.aiPlanTier.toLowerCase()
                                         : 'premium',
                                     isDense: true,
                                     underline: const SizedBox.shrink(),
-                                    items: const [
-                                      DropdownMenuItem(
-                                          value: 'premium',
-                                          child: Text('PREMIUM')),
-                                      DropdownMenuItem(
-                                          value: 'gold', child: Text('GOLD')),
-                                      DropdownMenuItem(
-                                          value: 'diamond',
-                                          child: Text('DIAMOND')),
-                                    ],
+                                    items: _plansCatalog
+                                        .map(
+                                          (p) => DropdownMenuItem<String>(
+                                            value: p.id,
+                                            child: Text(p.title),
+                                          ),
+                                        )
+                                        .toList(),
                                     onChanged: (val) {
                                       if (val != null) {
                                         _updateUserTier(r.owner, val);
@@ -1320,6 +1335,10 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
           ),
           const SizedBox(height: 20),
 
+          // Catálogo de Planos & Valores (PREMIUM, GOLD, DIAMOND + Customizados)
+          _buildPlansCatalogSection(isDark, isMobile),
+          const SizedBox(height: 20),
+
           // Cards dos 3 Grupos: PREMIUM, GOLD, DIAMOND
           Wrap(
             spacing: 16,
@@ -1459,6 +1478,497 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
         ],
       ),
     );
+  }
+
+  Widget _buildPlansCatalogSection(bool isDark, bool isMobile) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(isMobile ? 14 : 20),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0F172A) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Planos & Valores (PREMIUM, GOLD, DIAMOND e Novos Planos)',
+                    style: GoogleFonts.outfit(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Altere o preço mensal, cota de tokens e limites ou crie novos planos.',
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      color: isDark
+                          ? AppColors.darkTextSecondary
+                          : const Color(0xFF64748B),
+                    ),
+                  ),
+                ],
+              ),
+              ElevatedButton.icon(
+                onPressed: () => _openPlanEditorDialog(),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF10B981),
+                  foregroundColor: Colors.white,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: Text(
+                  'Criar Novo Plano',
+                  style: GoogleFonts.inter(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 14,
+            runSpacing: 14,
+            children: _plansCatalog.map((plan) {
+              final planColor = Color(plan.colorHex);
+              final maxCost =
+                  plan.monthlyPriceBrl * PlanCostPolicy.maxCostRatioOfPlan;
+              final minProfit =
+                  plan.monthlyPriceBrl * PlanCostPolicy.targetProfitMargin;
+              return Container(
+                width: isMobile ? double.infinity : 310,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF1E293B).withValues(alpha: 0.45)
+                      : const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: plan.isActive
+                        ? planColor.withValues(alpha: 0.45)
+                        : const Color(0xFF94A3B8).withValues(alpha: 0.3),
+                    width: 1.4,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: planColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            plan.title,
+                            style: GoogleFonts.outfit(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: planColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? const Color(0xFF0F172A)
+                                : Colors.white,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            plan.isBuiltIn ? 'NATIVO' : 'CUSTOM',
+                            style: GoogleFonts.inter(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF64748B),
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: 'Editar plano e valor',
+                          onPressed: () =>
+                              _openPlanEditorDialog(existing: plan),
+                          icon: const Icon(Icons.edit_rounded, size: 18),
+                          color: const Color(0xFF6366F1),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        if (!plan.isBuiltIn)
+                          IconButton(
+                            tooltip: 'Excluir plano',
+                            onPressed: () => _deleteCustomPlan(plan),
+                            icon: const Icon(Icons.delete_outline_rounded,
+                                size: 18),
+                            color: const Color(0xFFEF4444),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          _brlFmt.format(plan.monthlyPriceBrl),
+                          style: GoogleFonts.outfit(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color:
+                                isDark ? Colors.white : const Color(0xFF0F172A),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Text(
+                            '/ mês',
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              color: const Color(0xFF64748B),
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        Switch(
+                          value: plan.isActive,
+                          activeThumbColor: const Color(0xFF10B981),
+                          onChanged: (val) async {
+                            setState(() {
+                              _plansCatalog = _plansCatalog
+                                  .map((p) => p.id == plan.id
+                                      ? p.copyWith(isActive: val)
+                                      : p)
+                                  .toList();
+                            });
+                            await _saveConfig(silentToast: true);
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Teto custo (20%): ${_brlFmt.format(maxCost)} • Lucro mín. (80%): ${_brlFmt.format(minProfit)}',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF10B981),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${_numFmt.format(plan.dailyTokens)} tokens/dia • ${plan.monthlyPdfAnalyses} PDFs • ${plan.monthlyWhatsAppProposals} WhatsApp • ${plan.monthlyUploadMb} MB',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        color: isDark
+                            ? AppColors.darkTextSecondary
+                            : const Color(0xFF475569),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deleteCustomPlan(PlanCatalogItem plan) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Excluir plano ${plan.title}?'),
+        content: const Text(
+          'Deseja remover este plano customizado do catálogo?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    setState(() {
+      _plansCatalog =
+          _plansCatalog.where((element) => element.id != plan.id).toList();
+    });
+    await _saveConfig();
+  }
+
+  Future<void> _openPlanEditorDialog({PlanCatalogItem? existing}) async {
+    final isEdit = existing != null;
+    final nameCtrl = TextEditingController(text: existing?.title ?? '');
+    final priceCtrl = TextEditingController(
+      text: (existing?.monthlyPriceBrl ?? 129.90).toStringAsFixed(2),
+    );
+    final tokensCtrl = TextEditingController(
+      text: (existing?.dailyTokens ?? 1000000).toString(),
+    );
+    final pdfCtrl = TextEditingController(
+      text: (existing?.monthlyPdfAnalyses ?? 800).toString(),
+    );
+    final waCtrl = TextEditingController(
+      text: (existing?.monthlyWhatsAppProposals ?? 2500).toString(),
+    );
+    final mbCtrl = TextEditingController(
+      text: (existing?.monthlyUploadMb ?? 1500).toString(),
+    );
+    final summaryCtrl = TextEditingController(
+      text: existing?.dailyMixedSummary ?? '~25 msgs Agente + ~15 PDFs/dia',
+    );
+    int selectedColor = existing?.colorHex ?? 0xFF8B5CF6;
+    const palette = [
+      0xFF6366F1,
+      0xFFF59E0B,
+      0xFF06B6D4,
+      0xFF10B981,
+      0xFF8B5CF6,
+      0xFFEC4899,
+      0xFFEF4444,
+    ];
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: Text(
+            isEdit ? 'Editar Plano ${existing.title}' : 'Criar Novo Plano',
+            style: GoogleFonts.outfit(fontWeight: FontWeight.w700),
+          ),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(
+                      labelText: 'Nome do Plano (ex: PLATINUM, ENTERPRISE)',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: priceCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Valor Mensal (R\$)',
+                            prefixText: 'R\$ ',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: tokensCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Tokens / dia',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: pdfCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'PDFs / mês',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: waCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'WhatsApp / mês',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: mbCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Upload (MB)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: summaryCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Resumo diário exibido ao cliente',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Cor do Plano',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: palette.map((hex) {
+                      final active = selectedColor == hex;
+                      return GestureDetector(
+                        onTap: () => setModalState(() => selectedColor = hex),
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: Color(hex),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: active ? Colors.black : Colors.transparent,
+                              width: 2.5,
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                if (nameCtrl.text.trim().isEmpty) return;
+                Navigator.of(ctx).pop(true);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+                foregroundColor: Colors.white,
+              ),
+              child: Text(isEdit ? 'Salvar Alterações' : 'Criar Plano'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved != true) return;
+
+    final cleanTitle = nameCtrl.text.trim().toUpperCase();
+    final slug = existing?.id ??
+        cleanTitle
+            .toLowerCase()
+            .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+            .replaceAll(RegExp(r'^_+|_+$'), '');
+    final finalId = slug.isEmpty
+        ? 'plano_${DateTime.now().millisecondsSinceEpoch}'
+        : slug;
+    final price = double.tryParse(priceCtrl.text.replaceAll(',', '.')) ?? 59.90;
+    final tokens = int.tryParse(tokensCtrl.text.trim()) ?? 300000;
+    final pdfs = int.tryParse(pdfCtrl.text.trim()) ?? 380;
+    final wa = int.tryParse(waCtrl.text.trim()) ?? 1280;
+    final mb = int.tryParse(mbCtrl.text.trim()) ?? 700;
+
+    final item = PlanCatalogItem(
+      id: finalId,
+      title: cleanTitle,
+      monthlyPriceBrl: price,
+      dailyTokens: tokens,
+      monthlyPdfAnalyses: pdfs,
+      monthlyWhatsAppProposals: wa,
+      monthlyUploadMb: mb,
+      dailyMixedSummary: summaryCtrl.text.trim(),
+      colorHex: selectedColor,
+      isBuiltIn: existing?.isBuiltIn ?? false,
+      isActive: existing?.isActive ?? true,
+    );
+
+    setState(() {
+      if (isEdit) {
+        _plansCatalog =
+            _plansCatalog.map((p) => p.id == item.id ? item : p).toList();
+      } else {
+        final exists = _plansCatalog.any((p) => p.id == item.id);
+        _plansCatalog = exists
+            ? _plansCatalog.map((p) => p.id == item.id ? item : p).toList()
+            : [..._plansCatalog, item];
+      }
+      if (item.id == 'premium') _premiumTokensCtrl.text = tokens.toString();
+      if (item.id == 'gold') _goldTokensCtrl.text = tokens.toString();
+      if (item.id == 'diamond') _diamondTokensCtrl.text = tokens.toString();
+    });
+
+    await _saveConfig();
   }
 
   Widget _buildTierConfigCard({

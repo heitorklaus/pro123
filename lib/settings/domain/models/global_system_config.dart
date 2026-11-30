@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'plan_cost_policy.dart';
 
 /// Modelo de Configurações Globais do Sistema / Ecossistema Master (`system_settings/global_config`)
 class GlobalSystemConfig {
@@ -17,6 +18,7 @@ class GlobalSystemConfig {
   final bool allowPublicRegistration; // Liga/Desliga novos cadastros públicos de usuários
   final double supportDailyMediaLimitMb; // Cota diária de imagem/áudio (MB) no Chat de Suporte por usuário
   final int supportDailyTextQuota; // Cota diária de mensagens de texto no Chat de Suporte por usuário
+  final List<PlanCatalogItem> plansCatalog; // Catálogo configurável de planos e valores
   final DateTime updatedAt;
   final String? updatedBy;
 
@@ -36,12 +38,20 @@ class GlobalSystemConfig {
     this.allowPublicRegistration = true,
     this.supportDailyMediaLimitMb = 10.0,
     this.supportDailyTextQuota = 100,
+    this.plansCatalog = const [],
     required this.updatedAt,
     this.updatedBy,
   });
 
+  List<PlanCatalogItem> get effectivePlansCatalog =>
+      plansCatalog.isNotEmpty ? plansCatalog : PlanCostPolicy.defaultCatalog();
+
   int tokenQuotaForTier(String tier) {
-    switch (tier.toLowerCase().trim()) {
+    final norm = tier.toLowerCase().trim();
+    for (final p in effectivePlansCatalog) {
+      if (p.id == norm) return p.dailyTokens;
+    }
+    switch (norm) {
       case 'diamond':
         return diamondDailyTokens;
       case 'gold':
@@ -81,6 +91,7 @@ class GlobalSystemConfig {
       allowPublicRegistration: true,
       supportDailyMediaLimitMb: 10.0,
       supportDailyTextQuota: 100,
+      plansCatalog: PlanCostPolicy.defaultCatalog(),
       updatedAt: DateTime.now(),
       updatedBy: 'system',
     );
@@ -88,13 +99,37 @@ class GlobalSystemConfig {
 
   factory GlobalSystemConfig.fromMap(Map<String, dynamic>? map) {
     if (map == null) return GlobalSystemConfig.defaultConfig();
+    final rawCatalog = map['plansCatalog'];
+    final parsedCatalog = <PlanCatalogItem>[];
+    if (rawCatalog is List) {
+      for (final item in rawCatalog) {
+        if (item is Map) {
+          parsedCatalog.add(
+            PlanCatalogItem.fromMap(Map<String, dynamic>.from(item)),
+          );
+        }
+      }
+    }
+    final premiumTokens = (map['premiumDailyTokens'] as num?)?.toInt() ?? 300000;
+    final goldTokens = (map['goldDailyTokens'] as num?)?.toInt() ?? 750000;
+    final diamondTokens = (map['diamondDailyTokens'] as num?)?.toInt() ?? 2000000;
+
+    final catalog = parsedCatalog.isNotEmpty
+        ? parsedCatalog
+        : PlanCostPolicy.defaultCatalog().map((p) {
+            if (p.id == 'premium') return p.copyWith(dailyTokens: premiumTokens);
+            if (p.id == 'gold') return p.copyWith(dailyTokens: goldTokens);
+            if (p.id == 'diamond') return p.copyWith(dailyTokens: diamondTokens);
+            return p;
+          }).toList();
+
     return GlobalSystemConfig(
       defaultDailyAiQuota: (map['defaultDailyAiQuota'] as num?)?.toInt() ?? 25,
       defaultMaxSellersPerCompany: (map['defaultMaxSellersPerCompany'] as num?)?.toInt() ?? 5,
       usdToBrlRate: (map['usdToBrlRate'] as num?)?.toDouble() ?? 5.80,
-      premiumDailyTokens: (map['premiumDailyTokens'] as num?)?.toInt() ?? 300000,
-      goldDailyTokens: (map['goldDailyTokens'] as num?)?.toInt() ?? 750000,
-      diamondDailyTokens: (map['diamondDailyTokens'] as num?)?.toInt() ?? 2000000,
+      premiumDailyTokens: premiumTokens,
+      goldDailyTokens: goldTokens,
+      diamondDailyTokens: diamondTokens,
       premiumDailyBrl: (map['premiumDailyBrl'] as num?)?.toDouble() ?? 0.0,
       goldDailyBrl: (map['goldDailyBrl'] as num?)?.toDouble() ?? 0.0,
       diamondDailyBrl: (map['diamondDailyBrl'] as num?)?.toDouble() ?? 0.0,
@@ -104,6 +139,7 @@ class GlobalSystemConfig {
       allowPublicRegistration: map['allowPublicRegistration'] as bool? ?? true,
       supportDailyMediaLimitMb: (map['supportDailyMediaLimitMb'] as num?)?.toDouble() ?? 10.0,
       supportDailyTextQuota: (map['supportDailyTextQuota'] as num?)?.toInt() ?? 100,
+      plansCatalog: catalog,
       updatedAt: (map['updatedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
       updatedBy: map['updatedBy'] as String?,
     );
@@ -126,6 +162,7 @@ class GlobalSystemConfig {
       'allowPublicRegistration': allowPublicRegistration,
       'supportDailyMediaLimitMb': supportDailyMediaLimitMb,
       'supportDailyTextQuota': supportDailyTextQuota,
+      'plansCatalog': effectivePlansCatalog.map((e) => e.toMap()).toList(),
       'updatedAt': Timestamp.fromDate(updatedAt),
       'updatedBy': updatedBy,
     };
@@ -147,6 +184,7 @@ class GlobalSystemConfig {
     bool? allowPublicRegistration,
     double? supportDailyMediaLimitMb,
     int? supportDailyTextQuota,
+    List<PlanCatalogItem>? plansCatalog,
     DateTime? updatedAt,
     String? updatedBy,
   }) {
@@ -166,6 +204,7 @@ class GlobalSystemConfig {
       allowPublicRegistration: allowPublicRegistration ?? this.allowPublicRegistration,
       supportDailyMediaLimitMb: supportDailyMediaLimitMb ?? this.supportDailyMediaLimitMb,
       supportDailyTextQuota: supportDailyTextQuota ?? this.supportDailyTextQuota,
+      plansCatalog: plansCatalog ?? this.plansCatalog,
       updatedAt: updatedAt ?? this.updatedAt,
       updatedBy: updatedBy ?? this.updatedBy,
     );

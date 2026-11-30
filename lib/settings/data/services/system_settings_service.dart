@@ -7,6 +7,7 @@ import '../../../app/theme/app_colors.dart';
 import '../../../auth/data/repositories/auth_repository.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../domain/models/global_system_config.dart';
+import '../../domain/models/plan_cost_policy.dart';
 import '../../presentation/widgets/plan_upgrade_dialog.dart';
 import 'ai_usage_telemetry_service.dart';
 
@@ -28,6 +29,7 @@ class SystemSettingsService {
 
       if (doc.exists && doc.data() != null) {
         final config = GlobalSystemConfig.fromMap(doc.data());
+        PlanCostPolicy.updateCatalog(config.effectivePlansCatalog);
         _cacheConfigLocally(config);
         return config;
       }
@@ -51,6 +53,7 @@ class SystemSettingsService {
         .map((snap) {
       if (snap.exists && snap.data() != null) {
         final config = GlobalSystemConfig.fromMap(snap.data());
+        PlanCostPolicy.updateCatalog(config.effectivePlansCatalog);
         _cacheConfigLocally(config);
         return config;
       }
@@ -74,6 +77,7 @@ class SystemSettingsService {
           .doc(_docId)
           .set(updated.toMap(), SetOptions(merge: true));
 
+      PlanCostPolicy.updateCatalog(updated.effectivePlansCatalog);
       await _cacheConfigLocally(updated);
     } catch (e) {
       debugPrint('[SystemSettingsService] Erro ao salvar config global: $e');
