@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -10,17 +12,26 @@ import '../../data/services/subscription_service.dart';
 /// integrado para ativação real e imediata do plano após confirmação.
 class PixCheckoutDialog extends StatefulWidget {
   final SubscriptionPlan plan;
+  final double? customPriceBrl;
+  final String? customPlanTitle;
+  final String? tierId;
   final VoidCallback? onSuccess;
 
   const PixCheckoutDialog({
     super.key,
     required this.plan,
+    this.customPriceBrl,
+    this.customPlanTitle,
+    this.tierId,
     this.onSuccess,
   });
 
   static Future<void> show(
     BuildContext context, {
     required SubscriptionPlan plan,
+    double? customPriceBrl,
+    String? customPlanTitle,
+    String? tierId,
     VoidCallback? onSuccess,
   }) {
     return showDialog(
@@ -28,6 +39,9 @@ class PixCheckoutDialog extends StatefulWidget {
       barrierDismissible: false,
       builder: (ctx) => PixCheckoutDialog(
         plan: plan,
+        customPriceBrl: customPriceBrl,
+        customPlanTitle: customPlanTitle,
+        tierId: tierId,
         onSuccess: onSuccess,
       ),
     );
@@ -39,6 +53,11 @@ class PixCheckoutDialog extends StatefulWidget {
 
 class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
   int _selectedMethod = 0; // 0 = PIX, 1 = Cartão de Crédito
+
+  double get _effectivePrice => widget.customPriceBrl ?? widget.plan.price;
+  String get _effectiveTitle => widget.customPlanTitle ?? widget.plan.title;
+  String get _effectivePriceFormatted =>
+      'R\$ ${_effectivePrice.toStringAsFixed(2).replaceAll('.', ',')}';
 
   // Estado PIX
   int _secondsRemaining = 900;
@@ -126,6 +145,8 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
 
       final result = await PagarmeCheckoutService.createPixOrder(
         plan: widget.plan,
+        customAmountBrl: _effectivePrice,
+        customPlanTitle: _effectiveTitle,
         customerDocument: docToUse,
       );
       if (!mounted) return;
@@ -283,6 +304,8 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
       final result = await PagarmeCheckoutService.createCardOrder(
         plan: widget.plan,
         cardToken: cardToken,
+        customAmountBrl: _effectivePrice,
+        customPlanTitle: _effectiveTitle,
         installments: _installments,
         customerDocument: _docController.text,
       );
@@ -311,12 +334,23 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
 
   Future<void> _completeActivation() async {
     await SubscriptionService.activatePlan(widget.plan);
+    if (widget.tierId != null && widget.tierId!.trim().isNotEmpty) {
+      try {
+        final uid = FirebaseAuth.instance.currentUser?.uid;
+        if (uid != null) {
+          await FirebaseFirestore.instance
+              .collection('users')
+              .doc(uid)
+              .set({'aiPlanTier': widget.tierId}, SetOptions(merge: true));
+        }
+      } catch (_) {}
+    }
     if (!mounted) return;
     Navigator.of(context).pop();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Pagamento confirmado via Pagar.me! ${widget.plan.title} ativado com sucesso.',
+          'Pagamento confirmado via Pagar.me! $_effectiveTitle ativado com sucesso.',
         ),
         backgroundColor: const Color(0xFF10B981),
         duration: const Duration(seconds: 4),
@@ -403,8 +437,8 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
                                     ),
                                     Text(
                                       isSemiannual
-                                          ? 'Plano Semestral • R\$ 450,00 (6 meses)'
-                                          : 'Plano Mensal • R\$ 99,00 / mês',
+                                          ? '$_effectiveTitle • $_effectivePriceFormatted (6 meses)'
+                                          : '$_effectiveTitle • $_effectivePriceFormatted / mês',
                                       style: GoogleFonts.inter(
                                         fontSize: 12.5,
                                         color: const Color(0xFF94A3B8),
@@ -521,7 +555,7 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
                   ),
                 ),
                 Text(
-                  isSemiannual ? 'R\$ 450,00' : 'R\$ 99,00',
+                  _effectivePriceFormatted,
                   style: GoogleFonts.outfit(
                     fontSize: 26,
                     fontWeight: FontWeight.w800,
@@ -1028,7 +1062,9 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
               ),
               items: List.generate(maxInstallments, (i) {
                 final count = i + 1;
-                final perParcel = (widget.plan.price / count).toStringAsFixed(2);
+                final perParcel = (_effectivePrice / count)
+                    .toStringAsFixed(2)
+                    .replaceAll('.', ',');
                 return DropdownMenuItem(
                   value: count,
                   child: Text('${count}x de R\$ $perParcel sem juros'),
@@ -1062,7 +1098,7 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
               label: Text(
                 _isPayingCard
                     ? 'PROCESSANDO PAGAMENTO...'
-                    : 'PAGAR R\$ ${widget.plan.price.toStringAsFixed(2)}',
+                    : 'PAGAR $_effectivePriceFormatted',
                 style: GoogleFonts.inter(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,

@@ -598,11 +598,23 @@ class _OnboardingPageState extends State<OnboardingPage> {
     await _performFinishOnboarding();
   }
 
-  // Abre a tela modal de Checkout com PIX
+  // Abre a tela modal de Checkout com PIX / Cartão com o valor exato do tier selecionado
   void _openPixCheckout() {
+    final monthlyPrice = PlanCostPolicy.planPriceBrl(_selectedTier);
+    final isMonthly = _step3SelectedPlan == SubscriptionPlan.monthly;
+    final exactPrice = isMonthly
+        ? monthlyPrice
+        : double.parse((monthlyPrice * 6 * 0.76).toStringAsFixed(2));
+    final tierTitle = PlanCostPolicy.tierDisplayName(_selectedTier);
+    final customTitle =
+        'Plano TAOS $tierTitle (${isMonthly ? 'Mensal' : 'Semestral'})';
+
     PixCheckoutDialog.show(
       context,
       plan: _step3SelectedPlan,
+      customPriceBrl: exactPrice,
+      customPlanTitle: customTitle,
+      tierId: PlanCostPolicy.normalizeTier(_selectedTier),
       onSuccess: () {
         _finishOnboarding();
       },

@@ -199,6 +199,8 @@ class PagarmeCheckoutService {
 
   static Future<PagarmePixOrderResult> createPixOrder({
     required SubscriptionPlan plan,
+    double? customAmountBrl,
+    String? customPlanTitle,
     String? customerName,
     String? customerEmail,
     String? customerDocument,
@@ -224,8 +226,8 @@ class PagarmeCheckoutService {
           headers: const {'Content-Type': 'application/json'},
           body: jsonEncode({
             'planName': plan.name,
-            'planTitle': plan.title,
-            'amountBrl': plan.price,
+            'planTitle': customPlanTitle ?? plan.title,
+            'amountBrl': customAmountBrl ?? plan.price,
             'durationDays': plan.durationDays,
             ...customer,
           }),
@@ -337,6 +339,8 @@ class PagarmeCheckoutService {
   static Future<PagarmeCardOrderResult> createCardOrder({
     required SubscriptionPlan plan,
     required String cardToken,
+    double? customAmountBrl,
+    String? customPlanTitle,
     int installments = 1,
     String? customerName,
     String? customerEmail,
@@ -363,8 +367,8 @@ class PagarmeCheckoutService {
           headers: const {'Content-Type': 'application/json'},
           body: jsonEncode({
             'planName': plan.name,
-            'planTitle': plan.title,
-            'amountBrl': plan.price,
+            'planTitle': customPlanTitle ?? plan.title,
+            'amountBrl': customAmountBrl ?? plan.price,
             'durationDays': plan.durationDays,
             'cardToken': cardToken,
             'installments': installments,
