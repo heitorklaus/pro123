@@ -111,6 +111,8 @@ class _PromoCampaignDisplayDialogState
       canPop: _canClose,
       child: Dialog(
         backgroundColor: Colors.transparent,
+        elevation: 0,
+        shape: const RoundedRectangleBorder(),
         insetPadding: EdgeInsets.symmetric(
           horizontal: isMobile ? 12 : 24,
           vertical: isMobile ? 16 : 24,

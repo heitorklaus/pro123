@@ -97,6 +97,8 @@ class _SubscriptionPlansDialogState extends State<SubscriptionPlansDialog> {
 
     return Dialog(
       backgroundColor: Colors.transparent,
+      elevation: 0,
+      shape: const RoundedRectangleBorder(),
       insetPadding: EdgeInsets.symmetric(
         horizontal: isDesktop ? 24 : 14,
         vertical: isDesktop ? 24 : 16,

@@ -474,7 +474,6 @@ abstract class AppTheme {
         backgroundColor: AppColors.darkSurface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
-          side: const BorderSide(color: AppColors.darkBorder),
         ),
       ),
     );

@@ -368,6 +368,8 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
 
     return Dialog(
       backgroundColor: Colors.transparent,
+      elevation: 0,
+      shape: const RoundedRectangleBorder(),
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       child: Center(
         child: ConstrainedBox(
