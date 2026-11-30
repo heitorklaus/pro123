@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../data/services/pagarme_checkout_service.dart';
 import '../../data/services/subscription_service.dart';
 
-/// Modal oficial de Checkout PIX integrado para ativação imediata do plano
+/// Modal oficial de Checkout Pagar.me v5 (PIX e Cartão de Crédito)
+/// integrado para ativação real e imediata do plano após confirmação.
 class PixCheckoutDialog extends StatefulWidget {
   final SubscriptionPlan plan;
   final VoidCallback? onSuccess;
@@ -36,35 +38,125 @@ class PixCheckoutDialog extends StatefulWidget {
 }
 
 class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
-  int _secondsRemaining = 900; // 15 minutos
-  Timer? _timer;
-  bool _isConfirming = false;
-  bool _copied = false;
+  int _selectedMethod = 0; // 0 = PIX, 1 = Cartão de Crédito
 
-  // Código PIX Copia e Cola representativo com payload oficial EMVCo
-  late final String _pixCode;
+  // Estado PIX
+  int _secondsRemaining = 900;
+  Timer? _countdownTimer;
+  Timer? _pollTimer;
+  bool _isLoadingPix = true;
+  bool _isCheckingPix = false;
+  bool _copied = false;
+  String? _pixError;
+  PagarmePixOrderResult? _pixOrder;
+
+  // Configuração rápida de URL do microserviço caso ainda não esteja salva
+  bool _showApiConfig = false;
+  final _apiUrlController = TextEditingController();
+  bool _savingApiUrl = false;
+
+  // Estado Cartão de Crédito
+  final _cardFormKey = GlobalKey<FormState>();
+  final _holderController = TextEditingController();
+  final _numberController = TextEditingController();
+  final _expiryController = TextEditingController();
+  final _cvvController = TextEditingController();
+  final _docController = TextEditingController();
+  int _installments = 1;
+  bool _isPayingCard = false;
+  String? _cardError;
 
   @override
   void initState() {
     super.initState();
-    final amountFormatted = widget.plan.price.toStringAsFixed(2);
-    _pixCode = '00020101021226880014br.gov.bcb.pix2566pix.pagar.me/qr/v2/taos_${widget.plan.name}_$amountFormatted'
-        '520400005303986540${amountFormatted.length}${amountFormatted}5802BR5915TAOS TECNOLOGIA6009SAO PAULO62070503***6304E8A2';
-
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) return;
-      if (_secondsRemaining > 0) {
-        setState(() => _secondsRemaining--);
-      } else {
-        _timer?.cancel();
-      }
-    });
+    _initPixOrder();
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _countdownTimer?.cancel();
+    _pollTimer?.cancel();
+    _apiUrlController.dispose();
+    _holderController.dispose();
+    _numberController.dispose();
+    _expiryController.dispose();
+    _cvvController.dispose();
+    _docController.dispose();
     super.dispose();
+  }
+
+  Future<void> _initPixOrder() async {
+    _countdownTimer?.cancel();
+    _pollTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _isLoadingPix = true;
+      _pixError = null;
+      _pixOrder = null;
+    });
+
+    try {
+      final result = await PagarmeCheckoutService.createPixOrder(
+        plan: widget.plan,
+      );
+      if (!mounted) return;
+
+      var remaining = 900;
+      if (result.expiresAt != null) {
+        final diff = result.expiresAt!.difference(DateTime.now()).inSeconds;
+        if (diff > 0) remaining = diff;
+      }
+
+      setState(() {
+        _pixOrder = result;
+        _secondsRemaining = remaining;
+        _isLoadingPix = false;
+      });
+
+      _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) return;
+        if (_secondsRemaining > 0) {
+          setState(() => _secondsRemaining--);
+        } else {
+          timer.cancel();
+        }
+      });
+
+      _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+        _checkPixStatus(silent: true);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      final savedUrl = await PagarmeCheckoutService.getMicroserviceBaseUrl();
+      if (savedUrl.isNotEmpty && _apiUrlController.text.isEmpty) {
+        _apiUrlController.text = savedUrl;
+      }
+      setState(() {
+        _isLoadingPix = false;
+        _pixError = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _saveApiUrlAndRetry() async {
+    final url = _apiUrlController.text.trim();
+    if (url.isEmpty || !url.startsWith('http')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Informe uma URL válida iniciando com https://'),
+          backgroundColor: Color(0xFFEF4444),
+        ),
+      );
+      return;
+    }
+    setState(() => _savingApiUrl = true);
+    await PagarmeCheckoutService.saveMicroserviceBaseUrl(url);
+    if (!mounted) return;
+    setState(() {
+      _savingApiUrl = false;
+      _showApiConfig = false;
+    });
+    await _initPixOrder();
   }
 
   String _formatTimer() {
@@ -74,51 +166,145 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
   }
 
   Future<void> _copyPix() async {
-    await Clipboard.setData(ClipboardData(text: _pixCode));
+    final code = _pixOrder?.qrCode ?? '';
+    if (code.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: code));
     setState(() => _copied = true);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Chave PIX Copia e Cola copiada para a área de transferência!'),
+        content:
+            Text('Chave PIX Copia e Cola copiada para a área de transferência!'),
         backgroundColor: Color(0xFF10B981),
         duration: Duration(seconds: 2),
       ),
     );
   }
 
-  Future<void> _confirmPayment() async {
-    setState(() => _isConfirming = true);
+  Future<void> _checkPixStatus({bool silent = false}) async {
+    final orderId = _pixOrder?.orderId ?? '';
+    if (orderId.isEmpty || _isCheckingPix) return;
+
+    if (!silent) {
+      setState(() => _isCheckingPix = true);
+    }
+
     try {
-      // Ativa o plano no banco e localmente
-      await SubscriptionService.activatePlan(widget.plan);
-
+      final statusResult =
+          await PagarmeCheckoutService.checkOrderStatus(orderId);
       if (!mounted) return;
-      setState(() => _isConfirming = false);
 
-      Navigator.of(context).pop();
+      if (statusResult.paid) {
+        _pollTimer?.cancel();
+        _countdownTimer?.cancel();
+        await _completeActivation();
+        return;
+      }
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('🎉 Pagamento confirmado! ${widget.plan.title} ativado com sucesso.'),
-          backgroundColor: const Color(0xFF10B981),
-          duration: const Duration(seconds: 4),
-        ),
+      if (!silent) {
+        setState(() => _isCheckingPix = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Pagamento ainda não compensado (status: ${statusResult.status}). '
+              'Assim que o banco confirmar, seu plano será liberado automaticamente.',
+            ),
+            backgroundColor: const Color(0xFFF59E0B),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      if (!silent) {
+        setState(() => _isCheckingPix = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Erro ao verificar pagamento: ${e.toString().replaceFirst('Exception: ', '')}',
+            ),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _payWithCard() async {
+    if (!(_cardFormKey.currentState?.validate() ?? false)) return;
+
+    setState(() {
+      _isPayingCard = true;
+      _cardError = null;
+    });
+
+    try {
+      final expiryParts = _expiryController.text.trim().split('/');
+      final expMonth = int.parse(expiryParts[0]);
+      final expYear = int.parse(expiryParts[1]);
+
+      final cardToken = await PagarmeCheckoutService.tokenizeCard(
+        number: _numberController.text,
+        holderName: _holderController.text,
+        expMonth: expMonth,
+        expYear: expYear,
+        cvv: _cvvController.text,
       );
 
-      widget.onSuccess?.call();
+      final result = await PagarmeCheckoutService.createCardOrder(
+        plan: widget.plan,
+        cardToken: cardToken,
+        installments: _installments,
+        customerDocument: _docController.text,
+      );
+
+      if (!mounted) return;
+
+      if (result.paid) {
+        await _completeActivation();
+        return;
+      }
+
+      setState(() {
+        _isPayingCard = false;
+        _cardError = result.acquirerMessage?.isNotEmpty == true
+            ? 'Cartão não autorizado: ${result.acquirerMessage}'
+            : 'Pagamento não aprovado (status: ${result.status}). Verifique os dados ou tente outro cartão.';
+      });
     } catch (e) {
-      if (mounted) setState(() => _isConfirming = false);
+      if (!mounted) return;
+      setState(() {
+        _isPayingCard = false;
+        _cardError = e.toString().replaceFirst('Exception: ', '');
+      });
     }
+  }
+
+  Future<void> _completeActivation() async {
+    await SubscriptionService.activatePlan(widget.plan);
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Pagamento confirmado via Pagar.me! ${widget.plan.title} ativado com sucesso.',
+        ),
+        backgroundColor: const Color(0xFF10B981),
+        duration: const Duration(seconds: 4),
+      ),
+    );
+    widget.onSuccess?.call();
   }
 
   @override
   Widget build(BuildContext context) {
     final isDesktop = MediaQuery.of(context).size.width >= 700;
     final isSemiannual = widget.plan == SubscriptionPlan.semiannual;
+    final maxInstallments = isSemiannual ? 6 : 1;
 
     return Dialog(
       backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 580),
@@ -134,320 +320,720 @@ class _PixCheckoutDialogState extends State<PixCheckoutDialog> {
                 ),
               ],
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Header com Identidade do PIX e TAOS
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF0F172A),
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(Icons.pix_rounded, color: Color(0xFF10B981), size: 22),
-                          ),
-                          const SizedBox(width: 12),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Header
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 18,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF0F172A),
+                      borderRadius:
+                          BorderRadius.vertical(top: Radius.circular(24)),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Row(
                             children: [
-                              Text(
-                                'Pagamento com PIX',
-                                style: GoogleFonts.outfit(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF10B981)
+                                      .withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Icon(
+                                  _selectedMethod == 0
+                                      ? Icons.pix_rounded
+                                      : Icons.credit_card_rounded,
+                                  color: const Color(0xFF10B981),
+                                  size: 22,
                                 ),
                               ),
-                              Text(
-                                isSemiannual
-                                    ? 'Plano Semestral • R\$ 450,00 (6 meses)'
-                                    : 'Plano Mensal • R\$ 99,00 / mês',
-                                style: GoogleFonts.inter(
-                                  fontSize: 12.5,
-                                  color: const Color(0xFF94A3B8),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: const Icon(Icons.close_rounded, color: Color(0xFF94A3B8)),
-                        tooltip: 'Fechar',
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Conteúdo Principal
-                Padding(
-                  padding: EdgeInsets.all(isDesktop ? 28 : 20),
-                  child: Column(
-                    children: [
-                      // Badge com Preço e Tempo de Expiração
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'VALOR TOTAL:',
-                                style: GoogleFonts.inter(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: 1.0,
-                                  color: const Color(0xFF64748B),
-                                ),
-                              ),
-                              Text(
-                                'R\$ ${widget.plan.price.toStringAsFixed(2).replaceAll('.', ',')}',
-                                style: GoogleFonts.outfit(
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w800,
-                                  color: const Color(0xFF0F172A),
-                                ),
-                              ),
-                            ],
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFEF3C7),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: const Color(0xFFF59E0B)),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.timer_outlined, size: 16, color: Color(0xFFB45309)),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'Expira em ${_formatTimer()}',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFFB45309),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 20),
-
-                      // QR Code Visual do PIX
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          children: [
-                            // Representação Visual do QR Code PIX
-                            Container(
-                              width: 170,
-                              height: 170,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: const Color(0xFFCBD5E1)),
-                              ),
-                              child: Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  CustomPaint(
-                                    size: const Size(160, 160),
-                                    painter: _MockQrCodePainter(),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.all(6),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(8),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black.withValues(alpha: 0.15),
-                                          blurRadius: 6,
-                                        ),
-                                      ],
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _selectedMethod == 0
+                                          ? 'Pagamento com PIX'
+                                          : 'Pagamento com Cartão',
+                                      style: GoogleFonts.outfit(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
                                     ),
-                                    child: const Icon(Icons.pix_rounded, color: Color(0xFF10B981), size: 24),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Aponte a câmera do seu banco para pagar',
-                              style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF64748B)),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 18),
-
-                      // Caixa Chave PIX Copia e Cola
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFCBD5E1)),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _pixCode,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.robotoMono(
-                                  fontSize: 11,
-                                  color: const Color(0xFF334155),
-                                  fontWeight: FontWeight.w500,
+                                    Text(
+                                      isSemiannual
+                                          ? 'Plano Semestral • R\$ 450,00 (6 meses)'
+                                          : 'Plano Mensal • R\$ 99,00 / mês',
+                                      style: GoogleFonts.inter(
+                                        fontSize: 12.5,
+                                        color: const Color(0xFF94A3B8),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 10),
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: _copied ? const Color(0xFF10B981) : const Color(0xFF0F172A),
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            color: Color(0xFF94A3B8),
+                          ),
+                          tooltip: 'Fechar',
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  Padding(
+                    padding: EdgeInsets.all(isDesktop ? 26 : 18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Seletor PIX / Cartão
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: _MethodTab(
+                                  icon: Icons.pix_rounded,
+                                  label: 'PIX Instantâneo',
+                                  selected: _selectedMethod == 0,
+                                  onTap: () =>
+                                      setState(() => _selectedMethod = 0),
+                                ),
                               ),
-                              onPressed: _copyPix,
-                              icon: Icon(_copied ? Icons.check : Icons.copy_rounded, size: 14),
-                              label: Text(
-                                _copied ? 'COPIADO!' : 'COPIAR PIX',
-                                style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: _MethodTab(
+                                  icon: Icons.credit_card_rounded,
+                                  label: 'Cartão de Crédito',
+                                  selected: _selectedMethod == 1,
+                                  onTap: () =>
+                                      setState(() => _selectedMethod = 1),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+
+                        if (_selectedMethod == 0)
+                          _buildPixBody(isSemiannual)
+                        else
+                          _buildCardBody(isSemiannual, maxInstallments),
+
+                        const SizedBox(height: 14),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(
+                              Icons.lock_rounded,
+                              size: 13,
+                              color: Color(0xFF94A3B8),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              'Processado com segurança via Pagar.me Gateway v5',
+                              style: GoogleFonts.inter(
+                                fontSize: 11,
+                                color: const Color(0xFF64748B),
                               ),
                             ),
                           ],
                         ),
-                      ),
-
-                      const SizedBox(height: 24),
-
-                      // Botão de Confirmação
-                      SizedBox(
-                        width: double.infinity,
-                        height: 50,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF10B981),
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            elevation: 4,
-                          ),
-                          onPressed: _isConfirming ? null : _confirmPayment,
-                          icon: _isConfirming
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                                )
-                              : const Icon(Icons.check_circle_rounded, size: 20),
-                          label: Text(
-                            _isConfirming ? 'VALIDANDO PAGAMENTO...' : 'JÁ FIZ O PAGAMENTO VIA PIX',
-                            style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 12),
-
-                      // Selo de Segurança e Pagar.me
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.lock_rounded, size: 13, color: Color(0xFF94A3B8)),
-                          const SizedBox(width: 5),
-                          Text(
-                            'Processado com segurança via Pagar.me Gateway',
-                            style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
-                          ),
-                        ],
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+
+  Widget _buildPixBody(bool isSemiannual) {
+    return Column(
+      children: [
+        // Valor e Timer
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'VALOR TOTAL:',
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF64748B),
+                  ),
+                ),
+                Text(
+                  isSemiannual ? 'R\$ 450,00' : 'R\$ 99,00',
+                  style: GoogleFonts.outfit(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF0F172A),
+                  ),
+                ),
+              ],
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.4),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.timer_outlined,
+                    size: 15,
+                    color: Color(0xFFD97706),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    'Expira em ${_formatTimer()}',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFFB45309),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+
+        if (_isLoadingPix)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 48),
+            alignment: Alignment.center,
+            child: Column(
+              children: [
+                const CircularProgressIndicator(color: Color(0xFF10B981)),
+                const SizedBox(height: 14),
+                Text(
+                  'Gerando QR Code PIX no Pagar.me...',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    color: const Color(0xFF475569),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else if (_pixError != null)
+          _buildPixErrorCard()
+        else if (_pixOrder != null) ...[
+          // QR Code Real
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFE2E8F0), width: 1.5),
+            ),
+            child: Column(
+              children: [
+                Container(
+                  width: 180,
+                  height: 180,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: _pixOrder!.qrCodeUrl.isNotEmpty
+                      ? Image.network(
+                          _pixOrder!.qrCodeUrl,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => const Center(
+                            child: Icon(
+                              Icons.qr_code_2_rounded,
+                              size: 96,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                        )
+                      : const Center(
+                          child: Icon(
+                            Icons.qr_code_2_rounded,
+                            size: 96,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Aponte a câmera do seu banco para pagar',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: const Color(0xFF64748B),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Aguardando confirmação automática...',
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF10B981),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Copia e Cola
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFCBD5E1)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _pixOrder!.qrCode,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.robotoMono(
+                      fontSize: 11,
+                      color: const Color(0xFF334155),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _copied
+                        ? const Color(0xFF10B981)
+                        : const Color(0xFF0F172A),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  onPressed: _copyPix,
+                  icon: Icon(_copied ? Icons.check : Icons.copy_rounded, size: 14),
+                  label: Text(
+                    _copied ? 'COPIADO!' : 'COPIAR PIX',
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          SizedBox(
+            width: double.infinity,
+            height: 50,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                elevation: 4,
+              ),
+              onPressed: _isCheckingPix ? null : () => _checkPixStatus(),
+              icon: _isCheckingPix
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Icon(Icons.check_circle_rounded, size: 20),
+              label: Text(
+                _isCheckingPix
+                    ? 'VERIFICANDO NO PAGAR.ME...'
+                    : 'JÁ FIZ O PAGAMENTO VIA PIX',
+                style: GoogleFonts.inter(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildPixErrorCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFFECACA)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.error_outline_rounded, color: Color(0xFFDC2626)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _pixError ?? 'Falha ao iniciar cobrança PIX.',
+                  style: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF991B1B),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ElevatedButton.icon(
+                onPressed: _initPixOrder,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0F172A),
+                  foregroundColor: Colors.white,
+                ),
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Tentar novamente'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    setState(() => _showApiConfig = !_showApiConfig),
+                icon: const Icon(Icons.settings_rounded, size: 16),
+                label: const Text('Configurar URL do Servidor'),
+              ),
+            ],
+          ),
+          if (_showApiConfig) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: _apiUrlController,
+              decoration: InputDecoration(
+                labelText: 'URL do mavis_microservice (Easypanel)',
+                hintText: 'https://sua-api.easypanel.host',
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ElevatedButton(
+              onPressed: _savingApiUrl ? null : _saveApiUrlAndRetry,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+                foregroundColor: Colors.white,
+              ),
+              child: Text(
+                _savingApiUrl ? 'Salvando...' : 'Salvar URL e Gerar PIX',
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCardBody(bool isSemiannual, int maxInstallments) {
+    return Form(
+      key: _cardFormKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_cardError != null) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFECACA)),
+              ),
+              child: Text(
+                _cardError!,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFFB91C1C),
+                ),
+              ),
+            ),
+          ],
+          TextFormField(
+            controller: _holderController,
+            textCapitalization: TextCapitalization.characters,
+            decoration: _cardInputDecoration(
+              'Nome impresso no cartão',
+              Icons.person_outline_rounded,
+            ),
+            validator: (v) =>
+                (v == null || v.trim().length < 3) ? 'Informe o nome' : null,
+          ),
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: _numberController,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(19),
+            ],
+            decoration: _cardInputDecoration(
+              'Número do cartão',
+              Icons.credit_card_rounded,
+            ),
+            validator: (v) =>
+                (v == null || v.replaceAll(RegExp(r'\D'), '').length < 13)
+                    ? 'Número de cartão inválido'
+                    : null,
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextFormField(
+                  controller: _expiryController,
+                  keyboardType: TextInputType.datetime,
+                  decoration: _cardInputDecoration(
+                    'Validade (MM/AA)',
+                    Icons.date_range_rounded,
+                  ),
+                  validator: (v) {
+                    if (v == null || !RegExp(r'^\d{2}/\d{2,4}$').hasMatch(v.trim())) {
+                      return 'Use MM/AA';
+                    }
+                    final month = int.tryParse(v.trim().split('/')[0]) ?? 0;
+                    if (month < 1 || month > 12) return 'Mês inválido';
+                    return null;
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextFormField(
+                  controller: _cvvController,
+                  keyboardType: TextInputType.number,
+                  obscureText: true,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(4),
+                  ],
+                  decoration: _cardInputDecoration(
+                    'CVV',
+                    Icons.lock_outline_rounded,
+                  ),
+                  validator: (v) => (v == null || v.trim().length < 3)
+                      ? 'CVV inválido'
+                      : null,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: _docController,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(14),
+            ],
+            decoration: _cardInputDecoration(
+              'CPF ou CNPJ do titular',
+              Icons.badge_outlined,
+            ),
+            validator: (v) {
+              final len = v?.replaceAll(RegExp(r'\D'), '').length ?? 0;
+              return (len != 11 && len != 14) ? 'CPF/CNPJ inválido' : null;
+            },
+          ),
+          if (maxInstallments > 1) ...[
+            const SizedBox(height: 10),
+            DropdownButtonFormField<int>(
+              initialValue: _installments,
+              decoration: _cardInputDecoration(
+                'Parcelamento',
+                Icons.payments_outlined,
+              ),
+              items: List.generate(maxInstallments, (i) {
+                final count = i + 1;
+                final perParcel = (widget.plan.price / count).toStringAsFixed(2);
+                return DropdownMenuItem(
+                  value: count,
+                  child: Text('${count}x de R\$ $perParcel sem juros'),
+                );
+              }),
+              onChanged: (v) => setState(() => _installments = v ?? 1),
+            ),
+          ],
+          const SizedBox(height: 18),
+          SizedBox(
+            height: 50,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0F172A),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: _isPayingCard ? null : _payWithCard,
+              icon: _isPayingCard
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Icon(Icons.lock_rounded, size: 18),
+              label: Text(
+                _isPayingCard
+                    ? 'PROCESSANDO PAGAMENTO...'
+                    : 'PAGAR R\$ ${widget.plan.price.toStringAsFixed(2)}',
+                style: GoogleFonts.inter(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  InputDecoration _cardInputDecoration(String label, IconData icon) {
+    return InputDecoration(
+      labelText: label,
+      prefixIcon: Icon(icon, size: 18, color: const Color(0xFF64748B)),
+      filled: true,
+      fillColor: const Color(0xFFF8FAFC),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+      ),
+      isDense: true,
+    );
+  }
 }
 
-/// Pintor geométrico de representação visual de QR Code de alta fidelidade
-class _MockQrCodePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFF0F172A)
-      ..style = PaintingStyle.fill;
+class _MethodTab extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
-    // Corner Finder 1 (Top Left)
-    _drawFinder(canvas, 10, 10, 36, paint);
-    // Corner Finder 2 (Top Right)
-    _drawFinder(canvas, size.width - 46, 10, 36, paint);
-    // Corner Finder 3 (Bottom Left)
-    _drawFinder(canvas, 10, size.height - 46, 36, paint);
-
-    // Módulos e pontos decorativos
-    const step = 8.0;
-    for (double x = 12; x < size.width - 12; x += step) {
-      for (double y = 12; y < size.height - 12; y += step) {
-        // Evita a área dos 3 finders e o centro
-        final inTL = x < 50 && y < 50;
-        final inTR = x > size.width - 50 && y < 50;
-        final inBL = x < 50 && y > size.height - 50;
-        final inCenter = (x - size.width / 2).abs() < 24 && (y - size.height / 2).abs() < 24;
-
-        if (!inTL && !inTR && !inBL && !inCenter) {
-          if (((x * 3 + y * 7).toInt() % 5) == 0 || ((x * 11 + y * 2).toInt() % 7) == 0) {
-            canvas.drawRect(Rect.fromLTWH(x, y, 5, 5), paint);
-          }
-        }
-      }
-    }
-  }
-
-  void _drawFinder(Canvas canvas, double x, double y, double s, Paint paint) {
-    // Borda externa
-    canvas.drawRect(Rect.fromLTWH(x, y, s, s), paint);
-    // Miolo branco
-    canvas.drawRect(Rect.fromLTWH(x + 6, y + 6, s - 12, s - 12), Paint()..color = Colors.white);
-    // Centro preto
-    canvas.drawRect(Rect.fromLTWH(x + 11, y + 11, s - 22, s - 22), paint);
-  }
+  const _MethodTab({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+        decoration: BoxDecoration(
+          color: selected ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: const Color(0xFF0F172A).withValues(alpha: 0.08),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: selected
+                  ? const Color(0xFF10B981)
+                  : const Color(0xFF64748B),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFF64748B),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

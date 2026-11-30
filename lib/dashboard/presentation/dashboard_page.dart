@@ -30,6 +30,7 @@ import '../../proposals/presentation/proposals_view.dart';
 import '../../contracts/data/repositories/contract_repository.dart';
 import '../../contracts/domain/models/contract_model.dart';
 import '../../contracts/presentation/contracts_view.dart';
+import '../../finance/presentation/finance_view.dart';
 import '../../solar_credits/data/repositories/solar_credit_repository.dart';
 import '../../solar_credits/domain/models/solar_credit_models.dart';
 import '../../solar_credits/presentation/solar_credits_view.dart';
@@ -1622,6 +1623,8 @@ class _DashboardPageState extends State<DashboardPage> {
           );
         }
         return SolarCreditsView(currentUser: _currentUser);
+      case AppSidebarItem.finance:
+        return FinanceView(currentUser: _currentUser);
       case AppSidebarItem.masterAiQuotas:
         if (!UserModel.isMasterEmail(_currentUser?.email)) {
           return const Center(

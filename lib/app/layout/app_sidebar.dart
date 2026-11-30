@@ -11,6 +11,7 @@ enum AppSidebarItem {
   proposals,
   roofStudies,
   contracts,
+  finance,
   solarCredits,
   sites,
   masterAiQuotas,
@@ -187,6 +188,14 @@ class AppSidebar extends StatelessWidget {
                     onTap: () => onItemSelected(AppSidebarItem.contracts),
                   ),
                 ],
+                const SizedBox(height: 6),
+                _SidebarMenuItem(
+                  icon: Icons.account_balance_wallet_outlined,
+                  title: 'Financeiro',
+                  isCollapsed: isCollapsed,
+                  isSelected: activeItem == AppSidebarItem.finance,
+                  onTap: () => onItemSelected(AppSidebarItem.finance),
+                ),
                 if (canViewSolarCredits) ...[
                   const SizedBox(height: 6),
                   _SidebarMenuItem(

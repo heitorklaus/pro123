@@ -11,6 +11,7 @@ import '../../proposals/domain/models/proposal_model.dart';
 import '../../proposals/presentation/web_proposal_page.dart';
 import '../data/services/ai_agent_settings_service.dart';
 import '../data/services/ai_usage_telemetry_service.dart';
+import '../data/services/bcb_interest_rate_service.dart';
 import '../data/services/solar_settings_service.dart';
 import '../domain/models/solar_settings_model.dart';
 import 'widgets/solar_cover_divider_painter.dart';
@@ -107,6 +108,10 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
   // Financiamento & Cartão
   late List<SolarFinancingBank> _banks;
   late List<CreditCardInstallmentRate> _cardRates;
+  bool _isFetchingBcbRates = false;
+  bool _bcbAutoFetchedOnce = false;
+  String? _bcbStatusMessage;
+  int _bcbSyncVersion = 0;
   String _selectedCover = 'modelo_proposta_1.jpg';
   String _selectedSvgTheme = '#2563EB';
   String _secondaryThemeColor = '#102C49';
@@ -162,6 +167,11 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
   void initState() {
     super.initState();
     _tabController = TabController(length: 5, vsync: this);
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging && _tabController.index == 2) {
+        _autoFetchBcbRates();
+      }
+    });
     _coverTitleCtrl.addListener(() => setState(() {}));
     _coverSubtitleCtrl.addListener(() => setState(() {}));
     _verticalSplitHeadlineCtrl.addListener(() => setState(() {}));
@@ -249,12 +259,67 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
 
       setState(() => _isLoading = false);
       _loadCoversList();
+      if (_tabController.index == 2) {
+        _autoFetchBcbRates();
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
           _isLoading = false;
           _errorMessage = 'Erro ao carregar configurações: $e';
         });
+      }
+    }
+  }
+
+  Future<void> _autoFetchBcbRates({bool forceRefresh = false}) async {
+    if (_isFetchingBcbRates) return;
+    if (_bcbAutoFetchedOnce && !forceRefresh) return;
+    if (_isLoading || _banks.isEmpty) return;
+
+    setState(() {
+      _isFetchingBcbRates = true;
+      _bcbStatusMessage = 'Consultando taxas oficiais do Banco Central...';
+    });
+
+    try {
+      final result = await BcbInterestRateService.fetchLatestRates(
+        forceRefresh: forceRefresh,
+      );
+      if (!mounted) return;
+
+      int updatedCount = 0;
+      final updatedBanks = List<SolarFinancingBank>.from(_banks);
+      for (int i = 0; i < updatedBanks.length; i++) {
+        final b = updatedBanks[i];
+        final match = result.findRateForBank(b.name);
+        if (match != null && match.monthlyRatePercent > 0) {
+          if ((b.monthlyInterestRate - match.monthlyRatePercent).abs() >= 0.01) {
+            updatedCount++;
+          }
+          updatedBanks[i] = b.copyWith(
+            monthlyInterestRate: match.monthlyRatePercent,
+          );
+        }
+      }
+
+      setState(() {
+        _banks = updatedBanks;
+        _bcbAutoFetchedOnce = true;
+        _bcbSyncVersion++;
+        _bcbStatusMessage = updatedCount > 0
+            ? 'Banco Central (${result.referencePeriod}): $updatedCount banco(s) atualizado(s) automaticamente'
+            : 'Banco Central (${result.referencePeriod}): taxas conferidas';
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _bcbStatusMessage = 'Não foi possível consultar o Banco Central agora (mantendo taxas locais).';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isFetchingBcbRates = false);
       }
     }
   }
@@ -1361,6 +1426,60 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+
+            // Status automático da API Olinda do Banco Central
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0F9FF),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFBAE6FD)),
+              ),
+              child: Row(
+                children: [
+                  if (_isFetchingBcbRates)
+                    const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Color(0xFF0284C7),
+                      ),
+                    )
+                  else
+                    const Icon(
+                      Icons.account_balance_rounded,
+                      size: 16,
+                      color: Color(0xFF0284C7),
+                    ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _bcbStatusMessage ??
+                          'Taxas dos bancos tradicionais sincronizadas via Banco Central (Olinda).',
+                      style: GoogleFonts.inter(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF0369A1),
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _isFetchingBcbRates
+                        ? null
+                        : () => _autoFetchBcbRates(forceRefresh: true),
+                    icon: const Icon(Icons.refresh_rounded, size: 15),
+                    label: const Text('Atualizar'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFF0284C7),
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 16),
 
             // Lista de Bancos
@@ -1481,6 +1600,7 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
                         SizedBox(
                           width: 110,
                           child: TextFormField(
+                            key: ValueKey('bank_rate_${bank.id}_$_bcbSyncVersion'),
                             initialValue: bank.monthlyInterestRate.toStringAsFixed(2).replaceAll('.', ','),
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
                             onChanged: (v) {

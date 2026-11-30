@@ -6,6 +6,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../../finance/domain/models/financial_entry_model.dart';
+import '../../finance/presentation/finance_view.dart';
 import '../data/repositories/solar_credit_repository.dart';
 import '../data/services/gemini_gd_bill_explosion_service.dart';
 import '../data/services/solar_credit_boleto_pdf_service.dart';
@@ -602,11 +604,20 @@ class _SolarCreditsViewState extends State<SolarCreditsView> {
                                   plants: plants,
                                   beneficiaries: beneficiaries,
                                 )
-                              else
+                              else if (_activeTabIndex == 3)
                                 _buildPlantsAndBillsHistoryTab(
                                   plants: plants,
                                   beneficiaries: beneficiaries,
                                   bills: bills,
+                                )
+                              else
+                                SizedBox(
+                                  height: (constraints.maxHeight - 190).clamp(480.0, 900.0),
+                                  child: FinanceView(
+                                    currentUser: widget.currentUser,
+                                    initialOriginFilter:
+                                        FinancialEntryOrigin.solarCredit,
+                                  ),
                                 ),
                             ],
                           ),
@@ -837,6 +848,11 @@ class _SolarCreditsViewState extends State<SolarCreditsView> {
                     icon: Icons.receipt_long_rounded,
                     label:
                         '🏭 Usinas (${plants.length}) & Faturas (${bills.length})',
+                  ),
+                  _buildNavTabButton(
+                    index: 4,
+                    icon: Icons.account_balance_wallet_rounded,
+                    label: '💰 Financeiro (GD & Propostas)',
                   ),
                 ],
               ),
