@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../auth/domain/models/user_model.dart';
-import 'sidebar_user_profile_hero.dart';
 
 enum AppSidebarItem {
   dashboard,
@@ -124,10 +123,6 @@ class AppSidebar extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
               children: [
-                SidebarUserProfileHero(
-                  currentUser: currentUser,
-                  isCollapsed: isCollapsed,
-                ),
                 if (headerAction != null && !isCollapsed) ...[
                   headerAction!,
                   const SizedBox(height: 12),

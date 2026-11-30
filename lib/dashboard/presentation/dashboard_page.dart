@@ -9,6 +9,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../app/layout/app_sidebar.dart';
+import '../../app/layout/sidebar_user_profile_hero.dart';
 import '../../app/services/push_notification_service.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme.dart';
@@ -1027,6 +1028,12 @@ class _DashboardPageState extends State<DashboardPage> {
               ),
               const SizedBox(width: 8),
             ],
+            SidebarUserProfileHero(
+              currentUser: _currentUser,
+              topBarMode: true,
+              subscriptionInfo: _subscriptionInfo,
+            ),
+            const SizedBox(width: 6),
             ValueListenableBuilder<ThemeMode>(
               valueListenable: AppTheme.themeModeNotifier,
               builder: (context, themeMode, _) {
