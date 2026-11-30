@@ -31,6 +31,10 @@ import '../../contracts/data/repositories/contract_repository.dart';
 import '../../contracts/domain/models/contract_model.dart';
 import '../../contracts/presentation/contracts_view.dart';
 import '../../finance/presentation/finance_view.dart';
+import '../../marketing/data/repositories/promo_campaign_repository.dart';
+import '../../marketing/domain/models/promo_campaign_model.dart';
+import '../../marketing/presentation/master_promo_studio_view.dart';
+import '../../marketing/presentation/widgets/promo_campaign_display_dialog.dart';
 import '../../solar_credits/data/repositories/solar_credit_repository.dart';
 import '../../solar_credits/domain/models/solar_credit_models.dart';
 import '../../solar_credits/presentation/solar_credits_view.dart';
@@ -101,6 +105,98 @@ class _DashboardPageState extends State<DashboardPage> {
     _loadPreferredSector();
     _loadSubscriptionInfo();
     _checkFirstLoginOnboarding();
+    _startPromoListener();
+  }
+
+  StreamSubscription<List<PromoCampaignModel>>? _promoSub;
+  final Set<String> _notifiedPromoIds = {};
+
+  void _startPromoListener() {
+    _promoSub?.cancel();
+    _promoSub =
+        PromoCampaignRepository().watchActiveCampaigns().listen((campaigns) {
+      if (!mounted || _currentUser == null) return;
+      if (_isSuperMasterEmail || _needsOnboarding) return;
+
+      for (final campaign in campaigns) {
+        if (_notifiedPromoIds.contains(campaign.id)) continue;
+        final matches = campaign.matchesUser(
+          _currentUser!,
+          subscriptionStatus: _subscriptionInfo?.status,
+        );
+        if (!matches) continue;
+
+        _notifiedPromoIds.add(campaign.id);
+        final accent = campaign.themeColor.accentColor;
+        final fg = campaign.themeColor.foregroundOnAccent;
+        final uid = _currentUser!.uid;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 20),
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: accent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            content: InkWell(
+              onTap: () {
+                ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                PromoCampaignDisplayDialog.show(
+                  context,
+                  campaign: campaign,
+                  currentUserId: uid,
+                );
+              },
+              child: Row(
+                children: [
+                  Icon(Icons.campaign_rounded, color: fg, size: 22),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          campaign.pushTitle,
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5,
+                            color: fg,
+                          ),
+                        ),
+                        if (campaign.pushBody.isNotEmpty)
+                          Text(
+                            campaign.pushBody,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              color: fg.withValues(alpha: 0.92),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            action: SnackBarAction(
+              label: 'ABRIR',
+              textColor: fg,
+              onPressed: () {
+                PromoCampaignDisplayDialog.show(
+                  context,
+                  campaign: campaign,
+                  currentUserId: uid,
+                );
+              },
+            ),
+          ),
+        );
+        break;
+      }
+    });
   }
 
   void _listenCurrentUser() {
@@ -208,11 +304,16 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void dispose() {
     _userSub?.cancel();
+    _promoSub?.cancel();
     ProposalAutoPdfSyncService.stopSync();
     super.dispose();
   }
 
   SubscriptionInfo? _subscriptionInfo;
+
+  bool get _isSuperMasterEmail =>
+      (_currentUser?.email.trim().toLowerCase() ?? '') ==
+      'heitorklaus@hotmail.com';
 
   Future<void> _loadSubscriptionInfo() async {
     try {
@@ -629,7 +730,8 @@ class _DashboardPageState extends State<DashboardPage> {
     final isNativeMobileApp = !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.iOS ||
             defaultTargetPlatform == TargetPlatform.android);
-    final showNativeTrialRibbon = isNativeMobileApp &&
+    final showNativeTrialRibbon = !_isSuperMasterEmail &&
+        isNativeMobileApp &&
         _subscriptionInfo != null &&
         _subscriptionInfo!.isTrial;
     final isSolar = _preferredSector == ProductSector.solarPlant;
@@ -839,7 +941,9 @@ class _DashboardPageState extends State<DashboardPage> {
             SizedBox(width: showNativeTrialRibbon ? 60 : 6)
           else ...[
             // Contador de Teste Grátis & Botão de Assinar Agora (Web / Desktop)
-            if (_subscriptionInfo != null && _subscriptionInfo!.isTrial) ...[
+            if (!_isSuperMasterEmail &&
+                _subscriptionInfo != null &&
+                _subscriptionInfo!.isTrial) ...[
               Center(
                 child: Container(
                   padding:
@@ -1635,6 +1739,16 @@ class _DashboardPageState extends State<DashboardPage> {
           );
         }
         return MasterAiQuotasView(currentUser: _currentUser);
+      case AppSidebarItem.marketingStudio:
+        if (!UserModel.isMasterEmail(_currentUser?.email)) {
+          return const Center(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.all(32.0),
+              child: _WelcomeCard(),
+            ),
+          );
+        }
+        return MasterPromoStudioView(currentUser: _currentUser);
       case AppSidebarItem.users:
         if (!canManageUsers) {
           return const Center(

@@ -1,6 +1,7 @@
 import 'package:flutter_modular/flutter_modular.dart';
 import '../auth/auth_module.dart';
 import '../dashboard/dashboard_module.dart';
+import '../marketing/presentation/widgets/promo_campaign_display_dialog.dart';
 import '../products/presentation/automation_web_proposal_page.dart';
 import '../proposals/presentation/web_proposal_page.dart';
 import '../sites/presentation/public_solar_site_page.dart';
@@ -40,6 +41,19 @@ class AppModule extends Module {
         ChildRoute(
           '/site/:slug',
           child: (context, args) => PublicSolarSitePage(slug: args.params['slug'] ?? ''),
+        ),
+        // Rotas de Campanhas Promocionais / Push Deep-Link
+        ChildRoute(
+          '/promo',
+          child: (context, args) => PromoCampaignStandalonePage(
+            campaignId: args.queryParams['id'] ?? '',
+          ),
+        ),
+        ChildRoute(
+          '/promo/:id',
+          child: (context, args) => PromoCampaignStandalonePage(
+            campaignId: args.params['id'] ?? '',
+          ),
         ),
       ];
 }

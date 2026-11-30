@@ -15,6 +15,7 @@ enum AppSidebarItem {
   solarCredits,
   sites,
   masterAiQuotas,
+  marketingStudio,
   users,
   settings,
 }
@@ -214,6 +215,14 @@ class AppSidebar extends StatelessWidget {
                     isCollapsed: isCollapsed,
                     isSelected: activeItem == AppSidebarItem.masterAiQuotas,
                     onTap: () => onItemSelected(AppSidebarItem.masterAiQuotas),
+                  ),
+                  const SizedBox(height: 6),
+                  _SidebarMenuItem(
+                    icon: Icons.campaign_rounded,
+                    title: 'Campanhas & Push',
+                    isCollapsed: isCollapsed,
+                    isSelected: activeItem == AppSidebarItem.marketingStudio,
+                    onTap: () => onItemSelected(AppSidebarItem.marketingStudio),
                   ),
                 ],
                 if (currentUser?.isAdmin == true ||
