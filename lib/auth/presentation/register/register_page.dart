@@ -15,6 +15,7 @@ import '../../../settings/domain/models/global_system_config.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../login/login_store.dart';
 import 'register_store.dart';
+import '../widgets/holographic_crm_showcase.dart';
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
@@ -531,22 +532,13 @@ class _RegisterPageState extends State<RegisterPage> {
             ),
           ),
 
-          // 3. O Monitor 3D Transparente Projetando-se para fora do Card de Registro
-          Positioned(
-            top: 50,
-            bottom: 50,
-            left: 0,
-            right:
-                220, // Passa por trás do card de registro (largura 440), criando a sobreposição 3D
-            child: Image.asset(
-              'assets/images/login/crm_screen_transparent.png',
-              fit: BoxFit.contain,
-              filterQuality: FilterQuality.high,
-              errorBuilder: (_, __, ___) => Image.asset(
-                'assets/images/login/crm_screen_transparent.png',
-                fit: BoxFit.contain,
-              ),
-            ),
+          // 3. O Monitor 3D Vetorial Animado Projetando-se para fora do Card de Registro
+          const Positioned(
+            top: 76,
+            bottom: 76,
+            left: 28,
+            right: 210,
+            child: HolographicCrmMonitor(),
           ),
 
           // 4. Badge Flutuante 1 (Topo Esquerdo): Proposta Aprovada
@@ -577,16 +569,12 @@ class _RegisterPageState extends State<RegisterPage> {
             ),
           ),
 
-          // 6. Card Holográfico 3D da IA do TAOS na base esquerda
-          Positioned(
-            bottom: 30,
-            left: 20,
-            width: 330,
-            child: Image.asset(
-              'assets/images/login/29737c2f-1068-4ae5-af99-4083fd807eec.png',
-              fit: BoxFit.contain,
-              filterQuality: FilterQuality.high,
-            ),
+          // 6. Card Holográfico 3D Animado da IA do TAOS na base esquerda
+          const Positioned(
+            bottom: 26,
+            left: 18,
+            width: 345,
+            child: HolographicIaVoiceCard(),
           ),
 
           // 7. Badge Flutuante 3 (Base Centro): IA Conectada
