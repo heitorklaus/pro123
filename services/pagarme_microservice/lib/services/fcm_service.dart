@@ -11,7 +11,8 @@ class FcmService {
   static DateTime? _cachedTokenExpiry;
 
   static Map<String, dynamic> _requireServiceAccount() {
-    final raw = (Platform.environment['FIREBASE_SERVICE_ACCOUNT_JSON'] ?? '').trim();
+    final raw =
+        (Platform.environment['FIREBASE_SERVICE_ACCOUNT_JSON'] ?? '').trim();
     if (raw.isEmpty) {
       throw Exception(
         'Variável FIREBASE_SERVICE_ACCOUNT_JSON não configurada no servidor.',
@@ -29,9 +30,8 @@ class FcmService {
 
     final sa = _requireServiceAccount();
     final clientEmail = (sa['client_email'] ?? '').toString();
-    final privateKeyPem = (sa['private_key'] ?? '')
-        .toString()
-        .replaceAll(r'\n', '\n');
+    final privateKeyPem =
+        (sa['private_key'] ?? '').toString().replaceAll(r'\n', '\n');
 
     final now = DateTime.now().toUtc();
     final jwt = JWT(
@@ -41,7 +41,8 @@ class FcmService {
             'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/datastore',
         'aud': 'https://oauth2.googleapis.com/token',
         'iat': now.millisecondsSinceEpoch ~/ 1000,
-        'exp': now.add(const Duration(minutes: 55)).millisecondsSinceEpoch ~/ 1000,
+        'exp':
+            now.add(const Duration(minutes: 55)).millisecondsSinceEpoch ~/ 1000,
       },
     );
 
@@ -127,12 +128,10 @@ class FcmService {
       final email = (_strField(fields, 'email') ?? '').trim().toLowerCase();
       if (email == 'heitorklaus@hotmail.com') continue;
 
-      final tier = (_strField(fields, 'aiPlanTier') ?? 'premium')
-          .trim()
-          .toLowerCase();
-      final subStatus = (_strField(fields, 'subscriptionStatus') ?? '')
-          .trim()
-          .toLowerCase();
+      final tier =
+          (_strField(fields, 'aiPlanTier') ?? 'premium').trim().toLowerCase();
+      final subStatus =
+          (_strField(fields, 'subscriptionStatus') ?? '').trim().toLowerCase();
 
       bool matches = false;
       switch (normAudience) {

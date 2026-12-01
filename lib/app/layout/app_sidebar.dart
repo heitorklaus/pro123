@@ -55,6 +55,9 @@ class AppSidebar extends StatelessWidget {
     final canViewSolarCredits = UserModel.isMasterEmail(currentUser?.email);
     final canManageUsers = currentUser?.canManageUsers ?? false;
     final canManageSettings = currentUser?.canManageSettings ?? false;
+    final isNativeMobileApp = !kIsWeb &&
+        (Theme.of(context).platform == TargetPlatform.android ||
+            Theme.of(context).platform == TargetPlatform.iOS);
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
@@ -83,9 +86,7 @@ class AppSidebar extends StatelessWidget {
                   : MainAxisAlignment.spaceBetween,
               children: [
                 if (!isCollapsed)
-                  if (!kIsWeb &&
-                      (Theme.of(context).platform == TargetPlatform.android ||
-                          Theme.of(context).platform == TargetPlatform.iOS))
+                  if (isNativeMobileApp)
                     Expanded(
                       child: SidebarUserProfileHero(
                         currentUser: currentUser,
@@ -135,6 +136,11 @@ class AppSidebar extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
               children: [
+                if (!isNativeMobileApp)
+                  SidebarUserProfileHero(
+                    currentUser: currentUser,
+                    isCollapsed: isCollapsed,
+                  ),
                 if (headerAction != null && !isCollapsed) ...[
                   headerAction!,
                   const SizedBox(height: 12),

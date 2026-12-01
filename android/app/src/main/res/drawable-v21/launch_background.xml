@@ -2,11 +2,11 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/taos_splash_bg" />
     <item
-        android:width="110dp"
-        android:height="110dp"
+        android:width="76dp"
+        android:height="76dp"
         android:gravity="center">
         <bitmap
             android:gravity="fill"
-            android:src="@mipmap/ic_launcher" />
+            android:src="@drawable/taos_splash_logo" />
     </item>
 </layer-list>

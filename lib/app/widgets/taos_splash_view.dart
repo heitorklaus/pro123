@@ -51,24 +51,46 @@ class _TaosSplashViewState extends State<TaosSplashView>
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 112,
-                height: 112,
+                width: 76,
+                height: 76,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(26),
+                  borderRadius: BorderRadius.circular(18),
                   boxShadow: [
                     BoxShadow(
                       color: const Color(0xFF0EA5E9).withValues(alpha: 0.35),
-                      blurRadius: 30,
-                      offset: const Offset(0, 10),
+                      blurRadius: 24,
+                      offset: const Offset(0, 8),
                     ),
                   ],
                 ),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(26),
+                  borderRadius: BorderRadius.circular(18),
                   child: Image.asset(
                     'assets/images/taos_icon_preview.png',
                     fit: BoxFit.contain,
                     filterQuality: FilterQuality.high,
+                    errorBuilder: (_, __, ___) => Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color(0xFF0EA5E9),
+                            Color(0xFF2563EB),
+                          ],
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        'TA',
+                        style: GoogleFonts.outfit(
+                          fontSize: 44,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: -1,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
