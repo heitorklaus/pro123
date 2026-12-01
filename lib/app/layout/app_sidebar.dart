@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../auth/domain/models/user_model.dart';
@@ -82,12 +83,25 @@ class AppSidebar extends StatelessWidget {
                   : MainAxisAlignment.spaceBetween,
               children: [
                 if (!isCollapsed)
-                  Expanded(
-                    child: SidebarUserProfileHero(
-                      currentUser: currentUser,
-                      sidebarHeaderMode: true,
+                  if (!kIsWeb &&
+                      (Theme.of(context).platform == TargetPlatform.android ||
+                          Theme.of(context).platform == TargetPlatform.iOS))
+                    Expanded(
+                      child: SidebarUserProfileHero(
+                        currentUser: currentUser,
+                        sidebarHeaderMode: true,
+                      ),
+                    )
+                  else
+                    Text(
+                      'NAVEGAÇÃO',
+                      style: GoogleFonts.inter(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.2,
+                        color: const Color(0xFF64748B),
+                      ),
                     ),
-                  ),
                 Material(
                   color: Colors.transparent,
                   child: InkWell(
