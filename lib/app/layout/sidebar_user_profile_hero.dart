@@ -21,6 +21,7 @@ class SidebarUserProfileHero extends StatefulWidget {
   final UserModel? currentUser;
   final bool isCollapsed;
   final bool topBarMode;
+  final bool sidebarHeaderMode;
   final SubscriptionInfo? subscriptionInfo;
 
   const SidebarUserProfileHero({
@@ -28,6 +29,7 @@ class SidebarUserProfileHero extends StatefulWidget {
     required this.currentUser,
     this.isCollapsed = false,
     this.topBarMode = false,
+    this.sidebarHeaderMode = false,
     this.subscriptionInfo,
   });
 
@@ -664,6 +666,79 @@ class _SidebarUserProfileHeroState extends State<SidebarUserProfileHero> {
   Widget build(BuildContext context) {
     final user = widget.currentUser;
     if (user == null) return const SizedBox.shrink();
+
+    if (widget.sidebarHeaderMode) {
+      final companyId = user.effectiveCompanyId;
+      return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: companyId.isNotEmpty
+            ? FirebaseFirestore.instance
+                .collection('companies')
+                .doc(companyId)
+                .snapshots()
+            : null,
+        builder: (context, compSnap) {
+          final compData = compSnap.data?.data();
+          final companyName =
+              (compData?['name'] ?? compData?['tradeName'] ?? '')
+                  .toString()
+                  .trim();
+          final subtitle = companyName.isNotEmpty
+              ? 'Licenciado para: $companyName'
+              : _roleBadgeLabel(user);
+
+          return Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: _openFullProfileDialog,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                child: Row(
+                  children: [
+                    _AvatarCircle(
+                      avatarUrl: user.avatarUrl,
+                      size: 34,
+                      iconSize: 18,
+                      isUploading: _isUploading,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            user.name.isNotEmpty ? user.name : 'Usuário',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.outfit(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF38BDF8),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
 
     if (widget.topBarMode) {
       final rawName = user.name.trim();

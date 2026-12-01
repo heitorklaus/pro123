@@ -14,6 +14,7 @@ import '../../app/services/push_notification_service.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/taos_logo.dart';
+import '../../app/widgets/taos_splash_view.dart';
 import '../../auth/data/repositories/auth_repository.dart';
 import '../../auth/domain/models/user_model.dart';
 import '../../clients/data/repositories/client_repository.dart';
@@ -676,36 +677,7 @@ class _DashboardPageState extends State<DashboardPage> {
         !_solarCreditStartupGateDone;
 
     if (_isCheckingOnboarding || waitingSolarGate) {
-      return Scaffold(
-        backgroundColor: const Color(0xFF0F172A),
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const TaosLogo(height: 60),
-              const SizedBox(height: 24),
-              const SizedBox(
-                width: 26,
-                height: 26,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.4,
-                  color: Color(0xFF6366F1),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Carregando ecossistema...',
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF94A3B8),
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
+      return const TaosSplashView();
     }
 
     if (_needsOnboarding) {

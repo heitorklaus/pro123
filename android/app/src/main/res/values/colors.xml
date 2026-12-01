@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="taos_notification_blue">#0284C7</color>
+    <color name="taos_splash_bg">#060D1D</color>
 </resources>

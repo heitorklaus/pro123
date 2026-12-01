@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../auth/domain/models/user_model.dart';
+import 'sidebar_user_profile_hero.dart';
 
 enum AppSidebarItem {
   dashboard,
@@ -81,13 +82,10 @@ class AppSidebar extends StatelessWidget {
                   : MainAxisAlignment.spaceBetween,
               children: [
                 if (!isCollapsed)
-                  Text(
-                    'NAVEGAÇÃO',
-                    style: GoogleFonts.inter(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.2,
-                      color: const Color(0xFF64748B),
+                  Expanded(
+                    child: SidebarUserProfileHero(
+                      currentUser: currentUser,
+                      sidebarHeaderMode: true,
                     ),
                   ),
                 Material(
