@@ -1,7 +1,7 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../../subscription/data/services/subscription_service.dart';
 import 'sidebar_user_profile_hero.dart';
 
 enum AppSidebarItem {
@@ -29,6 +29,7 @@ class AppSidebar extends StatelessWidget {
   final String productsTitle;
   final IconData productsIcon;
   final UserModel? currentUser;
+  final SubscriptionInfo? subscriptionInfo;
   final Widget? headerAction;
   final Widget? footerActions;
 
@@ -41,6 +42,7 @@ class AppSidebar extends StatelessWidget {
     this.productsTitle = 'Produtos',
     this.productsIcon = Icons.inventory_2_outlined,
     this.currentUser,
+    this.subscriptionInfo,
     this.headerAction,
     this.footerActions,
   });
@@ -55,9 +57,6 @@ class AppSidebar extends StatelessWidget {
     final canViewSolarCredits = UserModel.isMasterEmail(currentUser?.email);
     final canManageUsers = currentUser?.canManageUsers ?? false;
     final canManageSettings = currentUser?.canManageSettings ?? false;
-    final isNativeMobileApp = !kIsWeb &&
-        (Theme.of(context).platform == TargetPlatform.android ||
-            Theme.of(context).platform == TargetPlatform.iOS);
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
@@ -71,10 +70,10 @@ class AppSidebar extends StatelessWidget {
       ),
       child: Column(
         children: [
-          // ── CABEÇALHO DO MENU / BOTÃO DE TOGGLE ────────────────────────────
+          // ── CABEÇALHO DO MENU / PERFIL COMPACTO + BOTÃO DE TOGGLE ─────────
           Container(
             height: 60,
-            padding: EdgeInsets.symmetric(horizontal: isCollapsed ? 12 : 16),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: const BoxDecoration(
               border: Border(
                 bottom: BorderSide(color: Color(0xFF1E293B), width: 1),
@@ -86,23 +85,13 @@ class AppSidebar extends StatelessWidget {
                   : MainAxisAlignment.spaceBetween,
               children: [
                 if (!isCollapsed)
-                  if (isNativeMobileApp)
-                    Expanded(
-                      child: SidebarUserProfileHero(
-                        currentUser: currentUser,
-                        sidebarHeaderMode: true,
-                      ),
-                    )
-                  else
-                    Text(
-                      'NAVEGAÇÃO',
-                      style: GoogleFonts.inter(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.2,
-                        color: const Color(0xFF64748B),
-                      ),
+                  Expanded(
+                    child: SidebarUserProfileHero(
+                      currentUser: currentUser,
+                      subscriptionInfo: subscriptionInfo,
+                      sidebarHeaderMode: true,
                     ),
+                  ),
                 Material(
                   color: Colors.transparent,
                   child: InkWell(
@@ -136,10 +125,11 @@ class AppSidebar extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
               children: [
-                if (!isNativeMobileApp)
+                if (isCollapsed)
                   SidebarUserProfileHero(
                     currentUser: currentUser,
-                    isCollapsed: isCollapsed,
+                    subscriptionInfo: subscriptionInfo,
+                    isCollapsed: true,
                   ),
                 if (headerAction != null && !isCollapsed) ...[
                   headerAction!,

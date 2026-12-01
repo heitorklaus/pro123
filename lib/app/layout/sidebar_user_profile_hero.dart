@@ -678,60 +678,70 @@ class _SidebarUserProfileHeroState extends State<SidebarUserProfileHero> {
             : null,
         builder: (context, compSnap) {
           final compData = compSnap.data?.data();
-          final companyName =
-              (compData?['name'] ?? compData?['tradeName'] ?? '')
-                  .toString()
-                  .trim();
-          final subtitle = companyName.isNotEmpty
-              ? 'Licenciado para: $companyName'
-              : _roleBadgeLabel(user);
+          final tradeName = (compData?['tradeName'] as String?)?.trim() ?? '';
+          final name = (compData?['name'] as String?)?.trim() ?? '';
+          final corpName =
+              (compData?['corporateName'] as String?)?.trim() ?? '';
+          final companyName = tradeName.isNotEmpty
+              ? tradeName
+              : (name.isNotEmpty
+                  ? name
+                  : (corpName.isNotEmpty ? corpName : 'TAOS CRM'));
+          final displayName = user.name.isNotEmpty ? user.name : 'Usuário';
+          final subtitle = 'Licenciado para: $companyName';
 
-          return Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: _openFullProfileDialog,
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-                child: Row(
-                  children: [
-                    _AvatarCircle(
-                      avatarUrl: user.avatarUrl,
-                      size: 34,
-                      iconSize: 18,
-                      isUploading: _isUploading,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            user.name.isNotEmpty ? user.name : 'Usuário',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.outfit(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(height: 1),
-                          Text(
-                            subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.inter(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF38BDF8),
-                            ),
-                          ),
-                        ],
+          return Tooltip(
+            message: '$displayName\n$subtitle',
+            waitDuration: const Duration(milliseconds: 450),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: _openFullProfileDialog,
+                borderRadius: BorderRadius.circular(12),
+                hoverColor: const Color(0xFF1E293B).withValues(alpha: 0.7),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                  child: Row(
+                    children: [
+                      _AvatarCircle(
+                        avatarUrl: user.avatarUrl,
+                        size: 34,
+                        iconSize: 18,
+                        isUploading: _isUploading,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.outfit(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF38BDF8),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
