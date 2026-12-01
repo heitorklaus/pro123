@@ -715,24 +715,14 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 ),
               ],
               Image.asset(
-                'assets/images/taos_t_icon.png',
-                height: 28,
+                'assets/images/taos_logo_light_bg.png',
+                height: 36,
                 fit: BoxFit.contain,
                 filterQuality: FilterQuality.high,
                 errorBuilder: (context, error, stackTrace) => const Icon(
                   Icons.layers_rounded,
                   color: Color(0xFF0F172A),
                   size: 26,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'TAOS',
-                style: GoogleFonts.outfit(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.5,
-                  color: const Color(0xFF0F172A),
                 ),
               ),
             ],
