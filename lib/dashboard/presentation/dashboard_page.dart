@@ -1202,12 +1202,16 @@ class _DashboardPageState extends State<DashboardPage> {
 
     final matchedIdx = entries.indexWhere((e) => e.item == _activeItem);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bottomInset = MediaQuery.of(context).padding.bottom;
+    final bottomPadding = bottomInset > 0
+        ? (_isMobileNavMinimized
+            ? (bottomInset * 0.30).clamp(8.0, 12.0)
+            : (bottomInset * 0.44).clamp(12.0, 16.0))
+        : (_isMobileNavMinimized ? 6.0 : 10.0);
 
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(12, 0, 12, _isMobileNavMinimized ? 6 : 10),
-        child: AnimatedSwitcher(
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12, 0, 12, bottomPadding),
+      child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 220),
           switchInCurve: Curves.easeOutCubic,
           switchOutCurve: Curves.easeInCubic,
@@ -1353,8 +1357,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   ),
                 ),
         ),
-      ),
-    );
+      );
   }
 
   void _handleSidebarItemSelected(AppSidebarItem item) {
