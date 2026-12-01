@@ -2631,9 +2631,15 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
 
   /// Move apenas as placas de uma fileira/linha específica (rowId)
   void _handleRowMoved(String rowId, double dxMeters, double dyMeters) {
+    _handleRowsMoved({rowId}, dxMeters, dyMeters);
+  }
+
+  /// Move todas as placas das fileiras selecionadas (1 ou múltiplas via Shift)
+  void _handleRowsMoved(Set<String> rowIds, double dxMeters, double dyMeters) {
+    if (rowIds.isEmpty) return;
     setState(() {
       _modules = _modules.map((m) {
-        if (m.rowId == rowId) {
+        if (m.rowId != null && rowIds.contains(m.rowId)) {
           return m.translate(dxMeters, dyMeters);
         }
         return m;
@@ -2644,10 +2650,17 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
 
   /// Rotaciona as placas de uma fileira específica em torno do centro pivô da fileira
   void _handleRotateRowByDelta(String rowId, double deltaRadians) {
-    if (_modules.isEmpty) return;
+    _handleRotateRowsByDelta({rowId}, deltaRadians);
+  }
 
-    final rowMods =
-        _modules.where((m) => m.rowId == rowId && !m.isExcluded).toList();
+  /// Rotaciona as placas de múltiplas fileiras selecionadas em torno do centro comum
+  void _handleRotateRowsByDelta(Set<String> rowIds, double deltaRadians) {
+    if (_modules.isEmpty || rowIds.isEmpty) return;
+
+    final rowMods = _modules
+        .where(
+            (m) => m.rowId != null && rowIds.contains(m.rowId) && !m.isExcluded)
+        .toList();
 
     if (rowMods.isEmpty) return;
 
@@ -2660,11 +2673,87 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
 
     setState(() {
       _modules = _modules.map((m) {
-        if (m.rowId == rowId) {
+        if (m.rowId != null && rowIds.contains(m.rowId)) {
           return m.rotateAround(pivot, deltaRadians);
         }
         return m;
       }).toList();
+      _syncCurrentSection();
+    });
+  }
+
+  /// Rotaciona em 90° todas as fileiras selecionadas
+  void _handleRotateRows90(Set<String> rowIds) {
+    _handleRotateRowsByDelta(rowIds, math.pi / 2);
+  }
+
+  /// Exclui todas as fileiras selecionadas
+  void _deleteRows(Set<String> rowIds) {
+    if (rowIds.isEmpty) return;
+    setState(() {
+      _modules.removeWhere((m) => m.rowId != null && rowIds.contains(m.rowId));
+      _syncCurrentSection();
+    });
+  }
+
+  /// Move múltiplos módulos selecionados individualmente
+  void _handleModulesMoved(Set<int> indices, double dxMeters, double dyMeters) {
+    if (indices.isEmpty) return;
+    setState(() {
+      for (final idx in indices) {
+        if (idx >= 0 && idx < _modules.length) {
+          _modules[idx] = _modules[idx].translate(dxMeters, dyMeters);
+        }
+      }
+      _syncCurrentSection();
+    });
+  }
+
+  /// Rotaciona múltiplos módulos selecionados individualmente em torno do centro comum
+  void _handleRotateModulesByIndices(Set<int> indices, double deltaRadians) {
+    if (_modules.isEmpty || indices.isEmpty) return;
+    final selected = <PlacedModule>[];
+    for (final idx in indices) {
+      if (idx >= 0 && idx < _modules.length && !_modules[idx].isExcluded) {
+        selected.add(_modules[idx]);
+      }
+    }
+    if (selected.isEmpty) return;
+
+    double sumX = 0, sumY = 0;
+    for (final m in selected) {
+      sumX += m.center.x;
+      sumY += m.center.y;
+    }
+    final pivot = RoofPoint(sumX / selected.length, sumY / selected.length);
+
+    setState(() {
+      for (final idx in indices) {
+        if (idx >= 0 && idx < _modules.length) {
+          _modules[idx] = _modules[idx].rotateAround(pivot, deltaRadians);
+        }
+      }
+      _syncCurrentSection();
+    });
+  }
+
+  /// Rotaciona em 90° múltiplos módulos selecionados individualmente
+  void _handleRotateModules90ByIndices(Set<int> indices) {
+    _handleRotateModulesByIndices(indices, math.pi / 2);
+  }
+
+  /// Exclui múltiplos módulos selecionados individualmente
+  void _deleteModulesByIndices(Set<int> indices) {
+    if (indices.isEmpty) return;
+    final sortedDesc = indices
+        .where((i) => i >= 0 && i < _modules.length)
+        .toList()
+      ..sort((a, b) => b.compareTo(a));
+    setState(() {
+      for (final idx in sortedDesc) {
+        _modules.removeAt(idx);
+      }
+      _selectedModuleIndex = -1;
       _syncCurrentSection();
     });
   }
@@ -4174,7 +4263,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
 
   void _applyZoom(double deltaZoom, [Offset? focalPoint]) {
     final double oldZoom = _zoom;
-    final double newZoom = (oldZoom + deltaZoom).clamp(15.0, 20.0);
+    final double newZoom = (oldZoom + deltaZoom).clamp(15.0, 23.0);
     if (newZoom == oldZoom) return;
 
     final RenderBox? box =
@@ -6102,7 +6191,15 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
             onModuleGroupMoved: _handleModuleGroupMoved,
             onDrawingMoved: _handleDrawingMoved,
             onRowMoved: _handleRowMoved,
+            onRowsMoved: _handleRowsMoved,
             onRotateRow: _handleRotateRowByDelta,
+            onRotateRows: _handleRotateRowsByDelta,
+            onRotateRows90: _handleRotateRows90,
+            onDeleteRows: _deleteRows,
+            onModulesMoved: _handleModulesMoved,
+            onRotateModulesByIndices: _handleRotateModulesByIndices,
+            onRotateModules90ByIndices: _handleRotateModules90ByIndices,
+            onDeleteModulesByIndices: _deleteModulesByIndices,
             onModuleMoved: _handleModuleMoved,
             onModuleDragEnd: _handleModuleDragEnd,
             snappedModuleIndex: _snappedModuleIndex,
@@ -6223,8 +6320,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
                 onDayOfYearChanged: (doy) =>
                     setState(() => _selectedDayOfYear = doy),
                 hideSunPath: _hideSunPath,
-                onHideSunPathChanged: (v) =>
-                    setState(() => _hideSunPath = v),
+                onHideSunPathChanged: (v) => setState(() => _hideSunPath = v),
                 onOpen3DView: () => Solar3DViewDialog.show(
                   context,
                   sections: _sections,
@@ -6353,7 +6449,6 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
               ),
             ),
           ),
-
       ],
     );
   }
@@ -8663,13 +8758,14 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
                           : Icons.height_rounded,
                       accentColor: const Color(0xFF38BDF8),
                       isExpanded: _isHeightPanelExpanded,
-                      onToggle: () => setState(
-                          () => _isHeightPanelExpanded = !_isHeightPanelExpanded),
+                      onToggle: () => setState(() =>
+                          _isHeightPanelExpanded = !_isHeightPanelExpanded),
                       trailingHeaderBadge: Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF38BDF8).withValues(alpha: 0.15),
+                          color:
+                              const Color(0xFF38BDF8).withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
                               color: const Color(0xFF38BDF8)
@@ -8855,7 +8951,9 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
               Expanded(
                 child: field(
                   controller: _heightBaseCtrl!,
-                  label: isCeramic ? 'Altura Base / Beiral (m)' : 'Altura Menor (m)',
+                  label: isCeramic
+                      ? 'Altura Base / Beiral (m)'
+                      : 'Altura Menor (m)',
                   accentColor: const Color(0xFF38BDF8),
                   onChanged: (v) => _applyHeightChange(
                       baseHeight: double.tryParse(v.replaceAll(',', '.'))),
@@ -9027,9 +9125,11 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
                   value: _isRenderMode,
                   onChanged: (v) => setState(() => _isRenderMode = v),
                   activeThumbColor: const Color(0xFFF59E0B),
-                  activeTrackColor: const Color(0xFFF59E0B).withValues(alpha: 0.3),
+                  activeTrackColor:
+                      const Color(0xFFF59E0B).withValues(alpha: 0.3),
                   inactiveThumbColor: const Color(0xFF10B981),
-                  inactiveTrackColor: const Color(0xFF10B981).withValues(alpha: 0.3),
+                  inactiveTrackColor:
+                      const Color(0xFF10B981).withValues(alpha: 0.3),
                 ),
               ],
             ),

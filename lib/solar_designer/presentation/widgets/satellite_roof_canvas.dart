@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show rootBundle, HardwareKeyboard;
 import 'package:google_fonts/google_fonts.dart';
 import '../../data/services/roof_geometry_service.dart';
 import '../../data/services/satellite_map_service.dart';
@@ -69,8 +69,19 @@ class SatelliteRoofCanvas extends StatefulWidget {
   final Function(double dxMeters, double dyMeters)?
       onDrawingMoved; // move polígono + módulos juntos
   final Function(String rowId, double dxMeters, double dyMeters)? onRowMoved;
+  final Function(Set<String> rowIds, double dxMeters, double dyMeters)?
+      onRowsMoved;
   final Function(String rowId, double deltaRadians)? onRotateRow;
+  final Function(Set<String> rowIds, double deltaRadians)? onRotateRows;
+  final ValueChanged<Set<String>>? onRotateRows90;
+  final ValueChanged<Set<String>>? onDeleteRows;
   final Function(int index, double dxMeters, double dyMeters)? onModuleMoved;
+  final Function(Set<int> indices, double dxMeters, double dyMeters)?
+      onModulesMoved;
+  final Function(Set<int> indices, double deltaRadians)?
+      onRotateModulesByIndices;
+  final ValueChanged<Set<int>>? onRotateModules90ByIndices;
+  final ValueChanged<Set<int>>? onDeleteModulesByIndices;
   final ValueChanged<int>? onModuleDragEnd;
   final int? snappedModuleIndex;
   final Function(double deltaRadians)? onRotateModuleGroup;
@@ -149,8 +160,16 @@ class SatelliteRoofCanvas extends StatefulWidget {
     this.onModuleGroupMoved,
     this.onDrawingMoved,
     this.onRowMoved,
+    this.onRowsMoved,
     this.onRotateRow,
+    this.onRotateRows,
+    this.onRotateRows90,
+    this.onDeleteRows,
     this.onModuleMoved,
+    this.onModulesMoved,
+    this.onRotateModulesByIndices,
+    this.onRotateModules90ByIndices,
+    this.onDeleteModulesByIndices,
     this.onModuleDragEnd,
     this.snappedModuleIndex,
     this.onRotateModuleGroup,
@@ -207,15 +226,24 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
   int _draggingVertexIndex = -1;
   int _hoveredVertexIndex = -1;
   int _draggingModuleIndex = -1;
+  bool _isDraggingSelectedModules = false;
   int _selectedModuleIndex = -1;
-  String? _selectedRowId;
+  final Set<int> _selectedModuleIndices = <int>{};
+  final Set<String> _selectedRowIds = <String>{};
+  String? get _selectedRowId =>
+      _selectedRowIds.isEmpty ? null : _selectedRowIds.last;
+  set _selectedRowId(String? value) {
+    _selectedRowIds.clear();
+    if (value != null) _selectedRowIds.add(value);
+  }
+
   CanvasSelectionLevel _selectionLevel = CanvasSelectionLevel.none;
   double _lastRowDragAngle = 0.0;
   bool _isDraggingRow = false;
   bool _isDraggingModuleGroup = false;
   String _moveMode =
-      'modules'; // 'modules' (apenas placas) ou 'both' (polígono + placas)
-  bool _isMoveEnabled = false; // Ativação obrigatória via diálogo
+      'both'; // 'modules' (apenas placas) ou 'both' (polígono + placas)
+  bool _isMoveEnabled = true; // Já habilitado por padrão para mover o selecionado
   bool _isRotatingGroup = false;
   Offset? _rotationPivotScreen;
   double _lastDragAngle = 0.0;
@@ -224,6 +252,9 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
   Offset? _panStartScreenPos;
   double _panTotalDistance = 0.0;
   DateTime _lastProcessedTap = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastSelectionTapTime = DateTime.fromMillisecondsSinceEpoch(0);
+  Offset? _lastSelectionTapPos;
+  int _consecutiveTapCount = 0;
 
   // Estados de Manipulação de Orientação e Quedas do Drone
   String? _selectedDroneArrowId;
@@ -304,16 +335,19 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
       setState(() {
         _selectionLevel = CanvasSelectionLevel.none;
         _selectedModuleIndex = -1;
+        _selectedModuleIndices.clear();
         _selectedRowId = null;
         _draggingVertexIndex = -1;
         _hoveredVertexIndex = -1;
         _draggingModuleIndex = -1;
+        _isDraggingSelectedModules = false;
         _isDraggingRow = false;
         _isDraggingModuleGroup = false;
         _isRotatingGroup = false;
         _isPanning = false;
         _panStartScreenPos = null;
         _panTotalDistance = 0.0;
+        _consecutiveTapCount = 0;
         _draggingDroneArrowId = null;
         _rotatingDroneArrowId = null;
         _isRotatingNorthCompass = false;
@@ -333,6 +367,8 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
         _selectionLevel = CanvasSelectionLevel.polygon;
         _selectedRowId = null;
         _selectedModuleIndex = -1;
+        _selectedModuleIndices.clear();
+        _consecutiveTapCount = 0;
       });
     }
 
@@ -341,6 +377,8 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
         _selectionLevel = CanvasSelectionLevel.none;
         _selectedRowId = null;
         _selectedModuleIndex = -1;
+        _selectedModuleIndices.clear();
+        _consecutiveTapCount = 0;
         _selectedDroneArrowId = null;
       });
     } else if (widget.isEditingActiveSection && !oldWidget.isEditingActiveSection) {
@@ -352,12 +390,21 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
     if (widget.isRoofClosed && !oldWidget.isRoofClosed) {
       setState(() {
         _selectionLevel = CanvasSelectionLevel.polygon;
+        _selectedRowId = null;
+        _selectedModuleIndex = -1;
+        _selectedModuleIndices.clear();
+        _isMoveEnabled = true;
+        _consecutiveTapCount = 0;
       });
     }
 
     if (widget.modules.isNotEmpty && oldWidget.modules.isEmpty) {
       setState(() {
         _selectionLevel = CanvasSelectionLevel.polygon;
+        _selectedRowId = null;
+        _selectedModuleIndex = -1;
+        _selectedModuleIndices.clear();
+        _isMoveEnabled = true;
       });
     }
 
@@ -367,6 +414,9 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
         _selectedModuleIndex = widget.selectedModuleIndex;
         if (_selectedModuleIndex != -1) {
           _selectedRowId = null;
+          _selectedModuleIndices
+            ..clear()
+            ..add(_selectedModuleIndex);
           _selectionLevel = CanvasSelectionLevel.module;
         } else if (_selectionLevel == CanvasSelectionLevel.module) {
           _selectionLevel = CanvasSelectionLevel.polygon;
@@ -1301,38 +1351,64 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
                         localPos.dy - centerOffset.dy, widget.metersPerPixel);
                     final clickPointMeters = RoofPoint(dxM, dyM);
 
-                    // Arraste de placa individual: SOMENTE se já estiver no nível de módulo individual e clicou nele
+                    // Arraste de placa(s) individual(is): SOMENTE se estiver no nível de módulo individual e clicou em uma placa selecionada
                     if (_selectionLevel == CanvasSelectionLevel.module &&
-                        _selectedModuleIndex != -1 &&
-                        _selectedModuleIndex < widget.modules.length) {
-                      if (widget.modules[_selectedModuleIndex]
-                          .containsPoint(clickPointMeters)) {
+                        _selectedModuleIndices.isNotEmpty) {
+                      final hitSelectedIdx = _selectedModuleIndices.firstWhere(
+                        (idx) =>
+                            idx >= 0 &&
+                            idx < widget.modules.length &&
+                            !widget.modules[idx].isExcluded &&
+                            widget.modules[idx].containsPoint(clickPointMeters),
+                        orElse: () => -1,
+                      );
+                      if (hitSelectedIdx != -1) {
                         setState(() {
-                          _draggingModuleIndex = _selectedModuleIndex;
+                          if (_selectedModuleIndices.length == 1) {
+                            _draggingModuleIndex = hitSelectedIdx;
+                            _isDraggingSelectedModules = false;
+                          } else {
+                            _draggingModuleIndex = -1;
+                            _isDraggingSelectedModules = true;
+                          }
                           _isPanning = false;
                         });
                         return;
                       }
                     }
 
-                    // Arraste de fileira: SOMENTE se já estiver no nível de fileira e clicou em uma placa da fileira
+                    // Arraste de fileira(s): SOMENTE se estiver no nível de fileira e clicou em uma placa de alguma fileira selecionada
                     if (_selectionLevel == CanvasSelectionLevel.row &&
-                        _selectedRowId != null) {
-                      final rowMods = widget.modules
-                          .where((m) => m.rowId == _selectedRowId);
+                        _selectedRowIds.isNotEmpty) {
+                      final rowMods = widget.modules.where((m) =>
+                          m.rowId != null && _selectedRowIds.contains(m.rowId));
                       if (rowMods
                           .any((m) => m.containsPoint(clickPointMeters))) {
-                        setState(() => _isDraggingRow = true);
+                        setState(() {
+                          _isDraggingRow = true;
+                          _isPanning = false;
+                        });
                         return;
                       }
                     }
 
-                    // Testa se clicou perto da área do conjunto de módulos para arrastar o conjunto todo (somente se ativo)
-                    if (widget.toolMode == DesignerToolMode.editModules &&
-                        modulesBbox != null &&
+                    // Arraste do polígono + placas: habilitado por padrão quando o polígono está selecionado
+                    if ((widget.toolMode == DesignerToolMode.editModules ||
+                            widget.toolMode == DesignerToolMode.select) &&
+                        _selectionLevel == CanvasSelectionLevel.polygon &&
                         _isMoveEnabled) {
-                      if (modulesBbox.inflate(16.0).contains(localPos)) {
-                        setState(() => _isDraggingModuleGroup = true);
+                      final activePoly = widget.roofVertices.length >= 3
+                          ? RoofPolygon(vertices: widget.roofVertices)
+                          : null;
+                      final bool hitGroup = (modulesBbox != null &&
+                              modulesBbox.inflate(16.0).contains(localPos)) ||
+                          (activePoly != null &&
+                              activePoly.containsPoint(clickPointMeters));
+                      if (hitGroup) {
+                        setState(() {
+                          _isDraggingModuleGroup = true;
+                          _isPanning = false;
+                        });
                         return;
                       }
                     }
@@ -1517,13 +1593,26 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
                     final deltaAngle = currentAngle - _lastDragAngle;
                     _lastDragAngle = currentAngle;
                     widget.onRotateModuleGroup?.call(deltaAngle);
-                  } else if (_isDraggingRow && _selectedRowId != null) {
-                    // Move todas as placas da fileira selecionada
+                  } else if (_isDraggingRow && _selectedRowIds.isNotEmpty) {
+                    // Move todas as placas das fileiras selecionadas
                     final dxM = RoofGeometryService.pixelsToMeters(
                         details.delta.dx, widget.metersPerPixel);
                     final dyM = RoofGeometryService.pixelsToMeters(
                         details.delta.dy, widget.metersPerPixel);
-                    widget.onRowMoved?.call(_selectedRowId!, dxM, dyM);
+                    if (widget.onRowsMoved != null) {
+                      widget.onRowsMoved!.call(_selectedRowIds, dxM, dyM);
+                    } else if (_selectedRowId != null) {
+                      widget.onRowMoved?.call(_selectedRowId!, dxM, dyM);
+                    }
+                  } else if (_isDraggingSelectedModules &&
+                      _selectedModuleIndices.isNotEmpty) {
+                    // Move todos os módulos selecionados individualmente
+                    final dxM = RoofGeometryService.pixelsToMeters(
+                        details.delta.dx, widget.metersPerPixel);
+                    final dyM = RoofGeometryService.pixelsToMeters(
+                        details.delta.dy, widget.metersPerPixel);
+                    widget.onModulesMoved?.call(
+                        _selectedModuleIndices, dxM, dyM);
                   } else if (_draggingVertexIndex != -1 &&
                       _draggingVertexIndex < widget.roofVertices.length) {
                     // Move vértice do telhado da água ativa
@@ -1567,6 +1656,7 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
                   setState(() {
                     _draggingVertexIndex = -1;
                     _draggingModuleIndex = -1;
+                    _isDraggingSelectedModules = false;
                     _isDraggingRow = false;
                     _isDraggingModuleGroup = false;
                     _isRotatingGroup = false;
@@ -1601,9 +1691,12 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
                   _handleCanvasTapDispatch(details.localPosition, centerOffset,
                       canvasSize, modulesBbox);
                 },
-                onDoubleTap: () {
-                  widget.onCanvasDoubleTap?.call(Offset.zero);
-                },
+                onDoubleTap: (widget.toolMode == DesignerToolMode.drawRoof &&
+                        !widget.isRoofClosed)
+                    ? () {
+                        widget.onCanvasDoubleTap?.call(Offset.zero);
+                      }
+                    : null,
                 child: SizedBox(
                   width: canvasSize.width,
                   height: canvasSize.height,
@@ -1631,9 +1724,12 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
                           hoveredVertexIndex: _hoveredVertexIndex,
                           draggingModuleIndex: _draggingModuleIndex,
                           selectedModuleIndex: _selectedModuleIndex,
+                          selectedModuleIndices: _selectedModuleIndices,
                           selectedRowId: _selectedRowId,
+                          selectedRowIds: _selectedRowIds,
                           activeClusterId: widget.activeClusterId,
                           isDraggingGroup: _isDraggingModuleGroup,
+                          isDraggingSelectedModules: _isDraggingSelectedModules,
                           snappedModuleIndex: widget.snappedModuleIndex,
                           droneNorthCompass: widget.droneNorthCompass,
                           droneArrows: widget.droneArrows,
@@ -2041,12 +2137,21 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Botão Girar Esta Placa em 90°
+            // Botão Girar Placa(s) Selecionada(s) em 90°
             Tooltip(
-              message: 'Girar apenas esta placa em 90°',
+              message: _selectedModuleIndices.length > 1
+                  ? 'Girar ${_selectedModuleIndices.length} placas selecionadas em 90°'
+                  : 'Girar apenas esta placa em 90°',
               child: InkWell(
-                onTap: () =>
-                    widget.onRotateSingleModule90?.call(_selectedModuleIndex),
+                onTap: () {
+                  if (_selectedModuleIndices.length > 1 &&
+                      widget.onRotateModules90ByIndices != null) {
+                    widget.onRotateModules90ByIndices!
+                        .call(_selectedModuleIndices);
+                  } else {
+                    widget.onRotateSingleModule90?.call(_selectedModuleIndex);
+                  }
+                },
                 borderRadius: BorderRadius.circular(10),
                 child: Container(
                   padding:
@@ -2089,8 +2194,14 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
                   );
                   final deltaAngle = currentAngle - _lastDragAngle;
                   _lastDragAngle = currentAngle;
-                  widget.onRotateSingleModule
-                      ?.call(_selectedModuleIndex, deltaAngle);
+                  if (_selectedModuleIndices.length > 1 &&
+                      widget.onRotateModulesByIndices != null) {
+                    widget.onRotateModulesByIndices!
+                        .call(_selectedModuleIndices, deltaAngle);
+                  } else {
+                    widget.onRotateSingleModule
+                        ?.call(_selectedModuleIndex, deltaAngle);
+                  }
                 },
                 child: MouseRegion(
                   cursor: SystemMouseCursors.grab,
@@ -2650,13 +2761,14 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
     );
   }
 
-  /// Barra de controle flutuante do Nível 2: DENTRO do Polígono sobre a Fileira Selecionada
+  /// Barra de controle flutuante do Nível 2: DENTRO do Polígono sobre a(s) Fileira(s) Selecionada(s)
   Widget _buildInnerRowControls(Size canvasSize, Offset centerOffset) {
-    final rowMods =
-        widget.modules.where((m) => m.rowId == _selectedRowId).toList();
+    final rowMods = widget.modules
+        .where((m) => m.rowId != null && _selectedRowIds.contains(m.rowId))
+        .toList();
     if (rowMods.isEmpty) return const SizedBox.shrink();
 
-    // Centro da fileira
+    // Centro comum das fileiras selecionadas
     double sumX = 0, sumY = 0;
     for (final m in rowMods) {
       sumX += m.center.x;
@@ -2670,6 +2782,11 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
       centerOffset.dy +
           RoofGeometryService.metersToPixels(avgY, widget.metersPerPixel),
     );
+
+    final rowCount = _selectedRowIds.length;
+    final rowBadgeText = rowCount > 1
+        ? '$rowCount linhas (${rowMods.length} pl)'
+        : 'Fileira (${rowMods.length} pl)';
 
     return Positioned(
       left: (screenCenter.dx - 120).clamp(12.0, canvasSize.width - 260),
@@ -2705,7 +2822,7 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
                       size: 12, color: Color(0xFF38BDF8)),
                   const SizedBox(width: 4),
                   Text(
-                    'Fileira (${rowMods.length} pl)',
+                    rowBadgeText,
                     style: GoogleFonts.inter(
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
@@ -2736,7 +2853,11 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
                   );
                   final deltaAngle = currentAngle - _lastRowDragAngle;
                   _lastRowDragAngle = currentAngle;
-                  widget.onRotateRow?.call(_selectedRowId!, deltaAngle);
+                  if (widget.onRotateRows != null) {
+                    widget.onRotateRows!.call(_selectedRowIds, deltaAngle);
+                  } else if (_selectedRowId != null) {
+                    widget.onRotateRow?.call(_selectedRowId!, deltaAngle);
+                  }
                 },
                 child: MouseRegion(
                   cursor: SystemMouseCursors.grab,
@@ -2780,7 +2901,11 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
                       details.delta.dx, widget.metersPerPixel);
                   final dyM = RoofGeometryService.pixelsToMeters(
                       details.delta.dy, widget.metersPerPixel);
-                  widget.onRowMoved?.call(_selectedRowId!, dxM, dyM);
+                  if (widget.onRowsMoved != null) {
+                    widget.onRowsMoved!.call(_selectedRowIds, dxM, dyM);
+                  } else if (_selectedRowId != null) {
+                    widget.onRowMoved?.call(_selectedRowId!, dxM, dyM);
+                  }
                 },
                 child: MouseRegion(
                   cursor: SystemMouseCursors.move,
@@ -2820,12 +2945,16 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
               message: 'Excluir todas as placas desta linha',
               child: InkWell(
                 onTap: () {
-                  final rId = _selectedRowId!;
+                  final rowsToDelete = Set<String>.from(_selectedRowIds);
                   setState(() {
-                    _selectedRowId = null;
+                    _selectedRowIds.clear();
                     _selectionLevel = CanvasSelectionLevel.polygon;
                   });
-                  widget.onDeleteRow?.call(rId);
+                  if (widget.onDeleteRows != null) {
+                    widget.onDeleteRows!.call(rowsToDelete);
+                  } else if (rowsToDelete.isNotEmpty) {
+                    widget.onDeleteRow?.call(rowsToDelete.first);
+                  }
                 },
                 borderRadius: BorderRadius.circular(10),
                 child: Container(
@@ -3009,10 +3138,31 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
           ),
           const SizedBox(width: 5),
 
-          // Girar 90°
+          // Girar 90° (age sobre o que estiver selecionado: módulo(s), linha(s) ou polígono todo)
           btn(
-            tooltip: 'Girar 90° (Retrato ↔ Paisagem)',
-            onTap: widget.onRotate90,
+            tooltip: _selectionLevel == CanvasSelectionLevel.module
+                ? 'Girar módulo(s) selecionado(s) em 90°'
+                : (_selectionLevel == CanvasSelectionLevel.row
+                    ? 'Girar linha(s) selecionada(s) em 90°'
+                    : 'Girar 90° (Retrato ↔ Paisagem)'),
+            onTap: () {
+              if (_selectionLevel == CanvasSelectionLevel.module &&
+                  _selectedModuleIndices.isNotEmpty) {
+                if (_selectedModuleIndices.length > 1 &&
+                    widget.onRotateModules90ByIndices != null) {
+                  widget.onRotateModules90ByIndices!
+                      .call(_selectedModuleIndices);
+                } else if (_selectedModuleIndex >= 0) {
+                  widget.onRotateSingleModule90?.call(_selectedModuleIndex);
+                }
+              } else if (_selectionLevel == CanvasSelectionLevel.row &&
+                  _selectedRowIds.isNotEmpty &&
+                  widget.onRotateRows90 != null) {
+                widget.onRotateRows90!.call(_selectedRowIds);
+              } else {
+                widget.onRotate90?.call();
+              }
+            },
             bgColor: const Color(0xFF6366F1).withValues(alpha: 0.15),
             borderColor: const Color(0xFF6366F1).withValues(alpha: 0.5),
             child: Row(
@@ -3480,14 +3630,16 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
   }
 
   /// Constrói o fundo de satélite carregando os tiles de alta resolução da região
+  /// (acima do zoom nativo 20, escala digitalmente os tiles em sincronia com o mapa)
   Widget _buildSatelliteTileLayer(Size canvasSize) {
     final int z = widget.zoom.round().clamp(1, 20);
+    final double tileScale = math.pow(2.0, widget.zoom - z).toDouble();
+    final double tileSize = 256.0 * tileScale;
     final centerTile = SatelliteMapService.latLngToTileCoords(
         widget.latitude, widget.longitude, z);
 
     final halfW = canvasSize.width / 2.0;
     final halfH = canvasSize.height / 2.0;
-    const tileSize = 256.0;
 
     final startX =
         (centerTile.x - (halfW + widget.panOffsetX + tileSize) / tileSize)
@@ -3517,11 +3669,12 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
             key: ValueKey('tile_${widget.satelliteSource.name}_${tx}_${ty}_$z'),
             left: left,
             top: top,
-            width: tileSize,
-            height: tileSize,
+            width: tileSize + 0.5,
+            height: tileSize + 0.5,
             child: Image.network(
               tileUrl,
               fit: BoxFit.cover,
+              filterQuality: FilterQuality.medium,
               errorBuilder: (_, __, ___) => Container(
                 color: const Color(0xFF1E293B),
                 child: const Center(
@@ -3621,7 +3774,7 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
   void _handleCanvasTapDispatch(Offset localPos, Offset centerOffset,
       Size canvasSize, Rect? modulesBbox) {
     final now = DateTime.now();
-    if (now.difference(_lastProcessedTap).inMilliseconds < 120) {
+    if (now.difference(_lastProcessedTap).inMilliseconds < 35) {
       return;
     }
     _lastProcessedTap = now;
@@ -3789,7 +3942,9 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
         _selectionLevel = CanvasSelectionLevel.none;
         _selectedDroneArrowId = null;
         _selectedModuleIndex = -1;
-        _selectedRowId = null;
+        _selectedModuleIndices.clear();
+        _selectedRowIds.clear();
+        _consecutiveTapCount = 0;
       });
       widget.onSelectDroneArrow?.call(null);
       widget.onSelectModule?.call(-1);
@@ -3812,7 +3967,8 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
       if (_selectionLevel == CanvasSelectionLevel.none) {
         setState(() {
           _selectionLevel = CanvasSelectionLevel.polygon;
-          _selectedRowId = null;
+          _selectedRowIds.clear();
+          _selectedModuleIndices.clear();
           _selectedModuleIndex = -1;
         });
       }
@@ -3825,86 +3981,98 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
       widget.onResumeEditing?.call();
     }
 
-    // MÁQUINA DE ESTADOS DOS 3 NÍVEIS HIERÁRQUICOS DE SELEÇÃO
-    if (_selectionLevel == CanvasSelectionLevel.none) {
-      // 1º NÍVEL: O polígono não estava selecionado.
-      // 1º clique: Seleciona APENAS o polígono! Exibe os controles de FORA (ROTATE e MOVE globais).
+    final bool isShiftPressed = HardwareKeyboard.instance.isShiftPressed;
+
+    // SHIFT + CLIQUE: multi-seleção de linhas ou de módulos individuais
+    if (isShiftPressed &&
+        _selectionLevel == CanvasSelectionLevel.row &&
+        clickedIdx != -1) {
+      final clickedRowId = widget.modules[clickedIdx].rowId;
+      if (clickedRowId != null) {
+        setState(() {
+          if (_selectedRowIds.contains(clickedRowId)) {
+            if (_selectedRowIds.length > 1) {
+              _selectedRowIds.remove(clickedRowId);
+            }
+          } else {
+            _selectedRowIds.add(clickedRowId);
+          }
+          _selectedModuleIndices.clear();
+          _selectedModuleIndex = -1;
+        });
+        widget.onSelectModule?.call(-1);
+        return;
+      }
+    } else if (isShiftPressed &&
+        _selectionLevel == CanvasSelectionLevel.module &&
+        clickedIdx != -1) {
+      setState(() {
+        if (_selectedModuleIndices.contains(clickedIdx)) {
+          if (_selectedModuleIndices.length > 1) {
+            _selectedModuleIndices.remove(clickedIdx);
+          }
+        } else {
+          _selectedModuleIndices.add(clickedIdx);
+        }
+        _selectedModuleIndex = _selectedModuleIndices.isEmpty
+            ? -1
+            : _selectedModuleIndices.last;
+        _selectedRowIds.clear();
+      });
+      widget.onSelectModule?.call(_selectedModuleIndex);
+      return;
+    }
+
+    // CONTADOR DE CLIQUES RÁPIDOS (1x = Polígono, 2x = Linha, 3x = Módulo Individual)
+    final bool isRapidMultiClick =
+        now.difference(_lastSelectionTapTime).inMilliseconds <= 450 &&
+            _lastSelectionTapPos != null &&
+            (localPos - _lastSelectionTapPos!).distance <= 24.0;
+
+    if (isRapidMultiClick && clickedIdx != -1) {
+      _consecutiveTapCount = (_consecutiveTapCount % 3) + 1;
+    } else {
+      _consecutiveTapCount = 1;
+    }
+    _lastSelectionTapTime = now;
+    _lastSelectionTapPos = localPos;
+
+    if (_consecutiveTapCount == 1 || clickedIdx == -1) {
+      // 1 CLIQUE: Seleciona todo o polígono com todas as placas
       setState(() {
         _selectionLevel = CanvasSelectionLevel.polygon;
-        _selectedRowId = null;
+        _selectedRowIds.clear();
+        _selectedModuleIndices.clear();
         _selectedModuleIndex = -1;
       });
       widget.onSelectModule?.call(-1);
       return;
-    } else if (_selectionLevel == CanvasSelectionLevel.polygon) {
-      // 2º NÍVEL: O polígono já estava selecionado.
-      // Se clicou sobre uma placa: seleciona todas as placas da fileira correspondente!
-      if (clickedIdx != -1) {
-        final clickedRowId = widget.modules[clickedIdx].rowId;
-        setState(() {
-          _selectionLevel = CanvasSelectionLevel.row;
-          _selectedRowId = clickedRowId;
-          _selectedModuleIndex = -1;
-        });
-        widget.onSelectModule?.call(-1);
-        return;
-      }
-      // Se clicou no espaço vazio dentro do polígono, mantém o polígono selecionado.
+    } else if (_consecutiveTapCount == 2) {
+      // 2 CLIQUES: Seleciona somente a linha (fileira) da placa clicada
+      final clickedRowId = widget.modules[clickedIdx].rowId;
+      setState(() {
+        _selectionLevel = CanvasSelectionLevel.row;
+        _selectedRowIds.clear();
+        if (clickedRowId != null) {
+          _selectedRowIds.add(clickedRowId);
+        }
+        _selectedModuleIndices.clear();
+        _selectedModuleIndex = -1;
+      });
+      widget.onSelectModule?.call(-1);
       return;
-    } else if (_selectionLevel == CanvasSelectionLevel.row) {
-      // 3º NÍVEL: A fileira já estava selecionada.
-      if (clickedIdx != -1) {
-        final clickedMod = widget.modules[clickedIdx];
-        if (clickedMod.rowId == _selectedRowId) {
-          // Clicou na placa da mesma fileira: Seleciona a placa individual!
-          setState(() {
-            _selectionLevel = CanvasSelectionLevel.module;
-            _selectedModuleIndex = clickedIdx;
-          });
-          widget.onSelectModule?.call(clickedIdx);
-          return;
-        } else {
-          // Clicou em uma placa de OUTRA fileira: Alterna para essa outra fileira!
-          setState(() {
-            _selectionLevel = CanvasSelectionLevel.row;
-            _selectedRowId = clickedMod.rowId;
-            _selectedModuleIndex = -1;
-          });
-          widget.onSelectModule?.call(-1);
-          return;
-        }
-      } else {
-        // Clicou no espaço vazio dentro do polígono: Volta para o nível de polígono
-        setState(() {
-          _selectionLevel = CanvasSelectionLevel.polygon;
-          _selectedRowId = null;
-          _selectedModuleIndex = -1;
-        });
-        widget.onSelectModule?.call(-1);
-        return;
-      }
-    } else if (_selectionLevel == CanvasSelectionLevel.module) {
-      // Nível de módulo individual selecionado:
-      if (clickedIdx != -1) {
-        if (clickedIdx != _selectedModuleIndex) {
-          // Alterna para outra placa
-          setState(() {
-            _selectedModuleIndex = clickedIdx;
-            _selectedRowId = widget.modules[clickedIdx].rowId;
-          });
-          widget.onSelectModule?.call(clickedIdx);
-          return;
-        }
-      } else {
-        // Clicou no espaço vazio: Volta para o nível de polígono
-        setState(() {
-          _selectionLevel = CanvasSelectionLevel.polygon;
-          _selectedRowId = null;
-          _selectedModuleIndex = -1;
-        });
-        widget.onSelectModule?.call(-1);
-        return;
-      }
+    } else {
+      // 3 CLIQUES: Seleciona somente o módulo individual clicado
+      setState(() {
+        _selectionLevel = CanvasSelectionLevel.module;
+        _selectedModuleIndices
+          ..clear()
+          ..add(clickedIdx);
+        _selectedModuleIndex = clickedIdx;
+        _selectedRowIds.clear();
+      });
+      widget.onSelectModule?.call(clickedIdx);
+      return;
     }
   }
 }
@@ -3961,10 +4129,13 @@ class _RoofOverlayPainter extends CustomPainter {
     this.hoveredVertexIndex = -1,
     this.draggingModuleIndex = -1,
     this.selectedModuleIndex = -1,
+    this.selectedModuleIndices = const <int>{},
     this.snappedModuleIndex,
     this.selectedRowId,
+    this.selectedRowIds = const <String>{},
     this.activeClusterId,
     this.isDraggingGroup = false,
+    this.isDraggingSelectedModules = false,
     this.droneNorthCompass,
     this.droneArrows = const [],
     this.selectedDroneArrowId,
@@ -3986,6 +4157,9 @@ class _RoofOverlayPainter extends CustomPainter {
   });
 
   final String? selectedRowId;
+  final Set<String> selectedRowIds;
+  final Set<int> selectedModuleIndices;
+  final bool isDraggingSelectedModules;
   final String? activeClusterId;
 
   @override
@@ -4464,8 +4638,10 @@ class _RoofOverlayPainter extends CustomPainter {
     // ── 4. RENDERIZAÇÃO DAS PLACAS SOLARES DA ÁGUA ATIVA EM EDIÇÃO ──────────
     for (int modIdx = 0; modIdx < modules.length; modIdx++) {
       final mod = modules[modIdx];
-      final isBeingDragged = modIdx == draggingModuleIndex;
-      final isSelected = modIdx == selectedModuleIndex;
+      final isBeingDragged = modIdx == draggingModuleIndex ||
+          (isDraggingSelectedModules && selectedModuleIndices.contains(modIdx));
+      final isSelected = modIdx == selectedModuleIndex ||
+          selectedModuleIndices.contains(modIdx);
 
       final corners = mod.getCorners();
       final screenCorners = corners.map((p) {
@@ -4519,8 +4695,9 @@ class _RoofOverlayPainter extends CustomPainter {
             : const Color(0xFF64748B);
         double borderWidth = isClusterActive ? 1.2 : 0.9;
 
-        final bool isRowSelected =
-            selectedRowId != null && mod.rowId == selectedRowId;
+        final bool isRowSelected = mod.rowId != null &&
+            (selectedRowIds.contains(mod.rowId) ||
+                (selectedRowId != null && mod.rowId == selectedRowId));
         final bool isSnapped =
             snappedModuleIndex != null && modIdx == snappedModuleIndex;
 
