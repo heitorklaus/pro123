@@ -25,10 +25,10 @@ class PushNotificationService {
     required void Function(String? billId) onSolarCreditPushOpened,
     void Function(String title, String body, String? billId)?
         onForegroundSolarCreditPush,
+    void Function(String campaignId)? onPromoCampaignPushOpened,
+    void Function(String title, String body, String campaignId)?
+        onForegroundPromoPush,
   }) async {
-    // Só solicita/registra push para usuários elegíveis (hoje SuperAdmin; futuro Admins GD)
-    if (!SolarCreditDueAlertDialog.isUserEligibleForAlerts(user)) return;
-
     try {
       final messaging = FirebaseMessaging.instance;
 
@@ -55,13 +55,19 @@ class PushNotificationService {
         await _onMessageOpenedSub?.cancel();
         _onMessageOpenedSub =
             FirebaseMessaging.onMessageOpenedApp.listen((message) {
-          _handleNotificationOpen(message, onSolarCreditPushOpened);
+          _handleNotificationOpen(
+            message,
+            user: user,
+            onSolarCreditPushOpened: onSolarCreditPushOpened,
+            onPromoCampaignPushOpened: onPromoCampaignPushOpened,
+          );
         });
 
         await _onMessageSub?.cancel();
         _onMessageSub = FirebaseMessaging.onMessage.listen((message) {
           final data = message.data;
-          if (data['type'] == 'solar_credit_due') {
+          if (data['type'] == 'solar_credit_due' &&
+              SolarCreditDueAlertDialog.isUserEligibleForAlerts(user)) {
             final title = message.notification?.title ??
                 'Vencimento — Créditos Solar (GD)';
             final body = message.notification?.body ??
@@ -71,13 +77,27 @@ class PushNotificationService {
               body,
               data['billId']?.toString(),
             );
+          } else if (data['type'] == 'promo_campaign') {
+            final campaignId = (data['campaignId'] ?? '').toString().trim();
+            if (campaignId.isNotEmpty) {
+              onForegroundPromoPush?.call(
+                message.notification?.title ?? 'TAOS CRM',
+                message.notification?.body ?? '',
+                campaignId,
+              );
+            }
           }
         });
 
         // Verifica se o app foi aberto a partir de uma notificação quando estava fechado
         final initialMsg = await messaging.getInitialMessage();
         if (initialMsg != null) {
-          _handleNotificationOpen(initialMsg, onSolarCreditPushOpened);
+          _handleNotificationOpen(
+            initialMsg,
+            user: user,
+            onSolarCreditPushOpened: onSolarCreditPushOpened,
+            onPromoCampaignPushOpened: onPromoCampaignPushOpened,
+          );
         }
       }
 
@@ -93,12 +113,20 @@ class PushNotificationService {
   }
 
   static void _handleNotificationOpen(
-    RemoteMessage message,
-    void Function(String? billId) onSolarCreditPushOpened,
-  ) {
+    RemoteMessage message, {
+    required UserModel user,
+    required void Function(String? billId) onSolarCreditPushOpened,
+    void Function(String campaignId)? onPromoCampaignPushOpened,
+  }) {
     final data = message.data;
-    if (data['type'] == 'solar_credit_due') {
+    if (data['type'] == 'solar_credit_due' &&
+        SolarCreditDueAlertDialog.isUserEligibleForAlerts(user)) {
       onSolarCreditPushOpened(data['billId']?.toString());
+    } else if (data['type'] == 'promo_campaign') {
+      final campaignId = (data['campaignId'] ?? '').toString().trim();
+      if (campaignId.isNotEmpty) {
+        onPromoCampaignPushOpened?.call(campaignId);
+      }
     }
   }
 

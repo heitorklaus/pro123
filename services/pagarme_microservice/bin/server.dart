@@ -4,6 +4,7 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as io;
 import 'package:shelf_router/shelf_router.dart';
 
+import 'package:pagarme_microservice/services/fcm_service.dart';
 import 'package:pagarme_microservice/services/pagarme_service.dart';
 
 void main() async {
@@ -123,6 +124,33 @@ void main() async {
       print('Erro /pagarme/webhook: $e\n$st');
       return Response.internalServerError(
         body: jsonEncode({'received': false, 'error': e.toString()}),
+        headers: {'Content-Type': 'application/json'},
+      );
+    }
+  });
+
+  app.post('/fcm/send-campaign', (Request request) async {
+    try {
+      final body = await request.readAsString();
+      final data = jsonDecode(body) as Map<String, dynamic>;
+      final result = await FcmService.sendCampaignPush(
+        campaignId: (data['campaignId'] ?? '').toString(),
+        pushTitle: (data['pushTitle'] ?? 'TAOS CRM').toString(),
+        pushBody: (data['pushBody'] ?? '').toString(),
+        audience: (data['audience'] ?? 'all').toString(),
+        targetUserIds: (data['targetUserIds'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const [],
+      );
+      return Response.ok(
+        jsonEncode(result),
+        headers: {'Content-Type': 'application/json'},
+      );
+    } catch (e, st) {
+      print('Erro /fcm/send-campaign: $e\n$st');
+      return Response.internalServerError(
+        body: jsonEncode({'success': false, 'error': e.toString()}),
         headers: {'Content-Type': 'application/json'},
       );
     }

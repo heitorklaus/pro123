@@ -264,6 +264,16 @@ class _DashboardPageState extends State<DashboardPage> {
                   },
                 );
               },
+              onPromoCampaignPushOpened: (campaignId) async {
+                final campaign =
+                    await PromoCampaignRepository().getCampaignById(campaignId);
+                if (!mounted || campaign == null) return;
+                PromoCampaignDisplayDialog.show(
+                  context,
+                  campaign: campaign,
+                  currentUserId: user.uid,
+                );
+              },
             );
           }
           if (!_solarCreditAlertChecked) {

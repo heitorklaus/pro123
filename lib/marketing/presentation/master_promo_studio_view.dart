@@ -1,12 +1,15 @@
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 
 import '../../app/theme/app_colors.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../../subscription/data/services/pagarme_checkout_service.dart';
 import '../data/repositories/promo_campaign_repository.dart';
 import '../domain/models/promo_campaign_model.dart';
 import 'widgets/promo_campaign_display_dialog.dart';
@@ -311,16 +314,42 @@ class _MasterPromoStudioViewState extends State<MasterPromoStudioView>
     try {
       final draft = _buildDraftCampaign();
       final id = await _repo.createAndSendCampaign(draft);
+
+      // Dispara também via FCM HTTP v1 (para barra de notificações Android/iOS mesmo com app fechado)
+      int fcmSent = 0;
+      try {
+        final baseUrl = await PagarmeCheckoutService.getMicroserviceBaseUrl();
+        if (baseUrl.isNotEmpty) {
+          final fcmResp = await http
+              .post(
+                Uri.parse('$baseUrl/fcm/send-campaign'),
+                headers: const {'Content-Type': 'application/json'},
+                body: jsonEncode({
+                  'campaignId': id,
+                  'pushTitle': draft.pushTitle,
+                  'pushBody': draft.pushBody,
+                  'audience': draft.audience.code,
+                  'targetUserIds': draft.targetUserIds,
+                }),
+              )
+              .timeout(const Duration(seconds: 20));
+          if (fcmResp.statusCode >= 200 && fcmResp.statusCode < 300) {
+            final parsed = jsonDecode(fcmResp.body) as Map<String, dynamic>;
+            fcmSent = (parsed['sentCount'] as num?)?.toInt() ?? 0;
+          }
+        }
+      } catch (_) {}
+
       if (!mounted) return;
       setState(() => _isSending = false);
       _tabController.animateTo(1);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '🚀 Campanha disparada em tempo real para: ${_audience.label} (ID: $id)',
+            '🚀 Campanha disparada para ${_audience.label}! (Push FCM entregues: $fcmSent | Tempo real ativo no PC/App)',
           ),
           backgroundColor: const Color(0xFF10B981),
-          duration: const Duration(seconds: 4),
+          duration: const Duration(seconds: 5),
         ),
       );
     } catch (e) {

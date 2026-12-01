@@ -1,5 +1,5 @@
 name: pagarme_microservice
-description: Microserviço Backend Dart dedicado para integração Pagar.me v5 (PIX, Cartão e Webhook) do TAOS CRM.
+description: Microserviço Backend Dart dedicado para integração Pagar.me v5 (PIX, Cartão e Webhook) e Push FCM v1 do TAOS CRM.
 version: 1.0.0
 publish_to: none
 
@@ -10,3 +10,4 @@ dependencies:
   shelf: ^1.4.1
   shelf_router: ^1.1.4
   http: ^1.2.1
+  dart_jsonwebtoken: ^2.14.0
