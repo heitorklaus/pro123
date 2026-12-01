@@ -194,7 +194,6 @@ class FcmService {
               'priority': 'HIGH',
               'notification': {
                 'sound': 'default',
-                'channel_id': 'taos_promo_channel',
               },
             },
             'apns': {
