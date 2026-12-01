@@ -762,6 +762,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     productsTitle: productsTitle,
                     productsIcon: productsIcon,
                     currentUser: _currentUser,
+                    subscriptionInfo: _subscriptionInfo,
                     headerAction: showNativeTrialRibbon
                         ? _buildNativeDrawerSubscribeButton(drawerCtx)
                         : null,
@@ -1085,6 +1086,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   productsTitle: productsTitle,
                   productsIcon: productsIcon,
                   currentUser: _currentUser,
+                  subscriptionInfo: _subscriptionInfo,
                   onItemSelected: _handleSidebarItemSelected,
                 ),
                 Expanded(
