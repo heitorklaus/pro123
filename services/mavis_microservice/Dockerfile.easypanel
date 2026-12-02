@@ -1165,6 +1165,9 @@ class SolarSettingsDTO {
       companyPhone: map['companyPhone']?.toString() ?? '',
       companyWebsite: map['companyWebsite']?.toString() ?? '',
       companyInstagram: map['companyInstagram']?.toString() ?? '',
+EOF
+
+RUN cat <<'EOF' >> /app/lib/models/solar_settings_dto.dart
       companySlogan: map['companySlogan']?.toString(),
       coverTitle: map['coverTitle']?.toString() ?? 'PROPOSTA COMERCIAL',
       coverSubtitle: map['coverSubtitle']?.toString() ?? 'ENERGIA SOLAR FOTOVOLTAICA',
@@ -4724,6 +4727,9 @@ class SolarProposalPdfEngine {
                                           fontSize: 9.0,
                                           fontWeight: pw.FontWeight.bold,
                                           color: PdfColor.fromInt(
+EOF
+
+RUN cat <<'EOF' >> /app/lib/generator/solar_proposal_pdf_engine.dart
                                               settings.coverBadgesTextColorValue),
                                           letterSpacing: 0.8,
                                         ),
@@ -5530,6 +5536,9 @@ class SolarProposalPdfEngine {
     required String text3,
     required String text4,
     required PdfColor accentColor,
+EOF
+
+RUN cat <<'EOF' >> /app/lib/generator/solar_proposal_pdf_engine.dart
     PdfColor? customBgColor,
     PdfColor? customTextColor,
     PdfColor? customIconColor,
@@ -6489,6 +6498,9 @@ class SolarProposalPdfEngine {
           !joinedLower.contains('dps') &&
           !joinedLower.contains('proteção') &&
           !joinedLower.contains('protecao')) {
+EOF
+
+RUN cat <<'EOF' >> /app/lib/generator/solar_proposal_pdf_engine.dart
         equipmentItems.add('Quadro string box CC/CA com DPS e proteção');
       }
       if (!joinedLower.contains('cabo') && !joinedLower.contains('mc4')) {
@@ -7280,6 +7292,9 @@ class SolarProposalPdfEngine {
                       pw.SizedBox(width: 8),
                       pw.Text(
                         'Simulação da conta de energia elétrica',
+EOF
+
+RUN cat <<'EOF' >> /app/lib/generator/solar_proposal_pdf_engine.dart
                         style: pw.TextStyle(
                           color: PdfColors.white,
                           fontSize: 10.2,
@@ -8171,6 +8186,9 @@ class SolarProposalPdfEngine {
                     borderRadius: pw.BorderRadius.circular(10),
                     border: pw.Border.all(color: PdfColor.fromHex('#CBD5E1')),
                   ),
+EOF
+
+RUN cat <<'EOF' >> /app/lib/generator/solar_proposal_pdf_engine.dart
                   child: pw.Text(
                     'Adicione fotos e projetos do seu portfólio no editor de páginas para exibi-los aqui.',
                     style: pw.TextStyle(
