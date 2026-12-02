@@ -1,6 +1,41 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+class SolarPortfolioItemDTO {
+  final String id;
+  final String title;
+  final String powerBadge;
+  final String modules;
+  final String inverter;
+  final String generation;
+  final String extraInfo;
+  final String? imageBase64;
+
+  const SolarPortfolioItemDTO({
+    required this.id,
+    required this.title,
+    this.powerBadge = '',
+    this.modules = '',
+    this.inverter = '',
+    this.generation = '',
+    this.extraInfo = '',
+    this.imageBase64,
+  });
+
+  factory SolarPortfolioItemDTO.fromMap(Map<String, dynamic> map) {
+    return SolarPortfolioItemDTO(
+      id: map['id']?.toString() ?? '',
+      title: map['title']?.toString() ?? '',
+      powerBadge: map['powerBadge']?.toString() ?? '',
+      modules: map['modules']?.toString() ?? '',
+      inverter: map['inverter']?.toString() ?? '',
+      generation: map['generation']?.toString() ?? '',
+      extraInfo: map['extraInfo']?.toString() ?? '',
+      imageBase64: map['imageBase64']?.toString(),
+    );
+  }
+}
+
 class SolarFinancingBankDTO {
   final String id;
   final String name;
@@ -443,6 +478,12 @@ class SolarSettingsDTO {
   final String? hiddenPagesJson;
   final String? customPagesJson;
   final String internalPagesLayoutPreset;
+  final bool showPortfolioPage;
+  final String portfolioTitle;
+  final String portfolioSubtitle;
+  final String portfolioFooterNote;
+  final String? portfolioItemsJson;
+  final String? pageOrderJson;
 
   const SolarSettingsDTO({
     this.utilityCompany = 'Amazonas Energia',
@@ -615,7 +656,60 @@ class SolarSettingsDTO {
     this.hiddenPagesJson,
     this.customPagesJson,
     this.internalPagesLayoutPreset = 'preset_01',
+    this.showPortfolioPage = false,
+    this.portfolioTitle = 'Portfólio de clientes',
+    this.portfolioSubtitle = 'Instalações residenciais, comerciais e rurais',
+    this.portfolioFooterNote =
+        'Projetos executados com engenharia própria e homologação completa.',
+    this.portfolioItemsJson,
+    this.pageOrderJson,
   });
+
+  static const List<String> defaultPageOrder = [
+    'portfolio',
+    'page_2',
+    'page_3',
+    'page_4',
+    'page_5',
+    'page_6',
+    'page_7',
+  ];
+
+  List<String> get effectivePageOrder {
+    final allIds = <String>[
+      ...defaultPageOrder,
+      ...customPages.map((c) => c.id),
+    ];
+    if (pageOrderJson == null || pageOrderJson!.isEmpty) {
+      return allIds;
+    }
+    try {
+      final parsed = (jsonDecode(pageOrderJson!) as List<dynamic>)
+          .map((e) => e.toString())
+          .where((id) => allIds.contains(id))
+          .toList();
+      for (final id in allIds) {
+        if (!parsed.contains(id)) parsed.add(id);
+      }
+      return parsed;
+    } catch (_) {
+      return allIds;
+    }
+  }
+
+  List<SolarPortfolioItemDTO> get portfolioItems {
+    if (portfolioItemsJson != null && portfolioItemsJson!.isNotEmpty) {
+      try {
+        final list = jsonDecode(portfolioItemsJson!) as List<dynamic>;
+        return list
+            .whereType<Map>()
+            .map((e) =>
+                SolarPortfolioItemDTO.fromMap(Map<String, dynamic>.from(e)))
+            .toList();
+      } catch (_) {}
+    }
+    return const [];
+  }
 
   // Getters de compatibilidade
   String get concessionaireName => utilityCompany;
@@ -944,6 +1038,15 @@ class SolarSettingsDTO {
       hiddenPagesJson: map['hiddenPagesJson']?.toString(),
       customPagesJson: map['customPagesJson']?.toString(),
       internalPagesLayoutPreset: map['internalPagesLayoutPreset']?.toString() ?? 'preset_01',
+      showPortfolioPage: map['showPortfolioPage'] as bool? ?? false,
+      portfolioTitle:
+          map['portfolioTitle']?.toString() ?? 'Portfólio de clientes',
+      portfolioSubtitle: map['portfolioSubtitle']?.toString() ??
+          'Instalações residenciais, comerciais e rurais',
+      portfolioFooterNote: map['portfolioFooterNote']?.toString() ??
+          'Projetos executados com engenharia própria e homologação completa.',
+      portfolioItemsJson: map['portfolioItemsJson']?.toString(),
+      pageOrderJson: map['pageOrderJson']?.toString(),
     );
   }
 }

@@ -576,7 +576,7 @@ class RoofSection {
     required this.moduleSpec,
     this.orientation = ModuleOrientation.portrait,
     this.rotationDegrees = 0.0,
-    this.setbackMeters = 0.30,
+    this.setbackMeters = 0.05,
     this.themeColor = const ui.Color(0xFFF59E0B),
     this.roofType = RoofStructureType.flatPlatibanda,
     this.baseHeightMeters = 3.50,

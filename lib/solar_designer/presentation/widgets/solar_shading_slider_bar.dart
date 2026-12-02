@@ -314,8 +314,15 @@ class _SolarShadingSliderBarState extends State<SolarShadingSliderBar>
         mainAxisSize: MainAxisSize.min,
         children: [
           // ── CABEÇALHO COM CONTROLE E KPIs ───────────────────────────
-          Row(
-            children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
               // Botão Play / Pause
               InkWell(
                 onTap: _togglePlay,
@@ -477,7 +484,7 @@ class _SolarShadingSliderBarState extends State<SolarShadingSliderBar>
                 ),
               ),
 
-              const Spacer(),
+              const SizedBox(width: 10),
 
               // Badge: Placas ao Sol vs Sombra
               Container(
@@ -625,7 +632,11 @@ class _SolarShadingSliderBarState extends State<SolarShadingSliderBar>
                       size: 16, color: Color(0xFF94A3B8)),
                 ),
               ),
-            ],
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
 
           const SizedBox(height: 6),

@@ -158,7 +158,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
   SolarModuleSpec _selectedModule = SolarModuleSpec.presets.first;
   ProductModel? _selectedModuleProduct;
   ModuleOrientation _orientation = ModuleOrientation.portrait;
-  double _setbackMeters = 0.30; // 30cm de recuo da beirada
+  double _setbackMeters = 0.05; // 5cm de recuo estreito da beirada
   double _rotationOffsetDegrees = 0.0; // Rotação adicional manual
   int _selectedModuleIndex =
       -1; // Índice da placa selecionada para ações individuais
@@ -3828,6 +3828,8 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
       return;
     }
     setState(() {
+      final deletedSecId =
+          (index >= 0 && index < _sections.length) ? _sections[index].id : null;
       _sections.removeAt(index);
       _activeSectionIndex = (_activeSectionIndex >= _sections.length)
           ? _sections.length - 1
@@ -3841,6 +3843,17 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
       _orientation = sec.orientation;
       _rotationOffsetDegrees = sec.rotationDegrees;
       _setbackMeters = sec.setbackMeters;
+
+      if (deletedSecId != null) {
+        _droneArrows.removeWhere((a) => a.sectionId == deletedSecId);
+        _mapsArrows.removeWhere((a) => a.sectionId == deletedSecId);
+        _droneSavedArrows.removeWhere((a) => a.sectionId == deletedSecId);
+      }
+      _syncArrowsWithSections();
+      if (!_hasAnyClosedPolygon) {
+        _droneArrows.clear();
+        _selectedDroneArrowId = null;
+      }
     });
   }
 
@@ -4169,10 +4182,17 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
       initialTiltDegrees: curSec?.tiltDegrees ?? (isBuilding ? 0.0 : 12.0),
       initialAutoFillModules: !isBuilding,
       isBuildingObstacle: isBuilding,
+      roofPolygon: _roofPolygon,
+      moduleSpec: _selectedModule,
+      initialOrientation: _orientation,
+      setbackMeters: _setbackMeters,
     );
 
     if (result != null && mounted) {
       setState(() {
+        if (!isBuilding) {
+          _orientation = result.moduleOrientation;
+        }
         if (_activeSectionIndex >= 0 &&
             _activeSectionIndex < _sections.length) {
           _sections[_activeSectionIndex] =
@@ -4181,6 +4201,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
             baseHeightMeters: result.baseHeightMeters,
             peakHeightMeters: result.peakHeightMeters,
             tiltDegrees: result.tiltDegrees,
+            orientation: !isBuilding ? result.moduleOrientation : null,
           );
         }
       });
@@ -4224,7 +4245,8 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
       moduleSpec: _selectedModule,
       orientation: _orientation,
       setbackMeters: _setbackMeters,
-      customRotationRadians: baseAngle,
+      customRotationRadians:
+          (_rotationOffsetDegrees.abs() > 0.01) ? baseAngle : null,
     );
 
     setState(() {
@@ -4236,6 +4258,10 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
   // ── Limpar Desenho do Telhado ─────────────────────────────────────────────
   void _clearRoof() {
     setState(() {
+      final activeSecId = (_activeSectionIndex >= 0 &&
+              _activeSectionIndex < _sections.length)
+          ? _sections[_activeSectionIndex].id
+          : null;
       _roofVertices.clear();
       _isRoofClosed = false;
       _modules.clear();
@@ -4248,6 +4274,21 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
           isClosed: false,
           modules: [],
         );
+      }
+      if (activeSecId != null) {
+        _droneArrows.removeWhere((a) => a.sectionId == activeSecId);
+        _mapsArrows.removeWhere((a) => a.sectionId == activeSecId);
+        _droneSavedArrows.removeWhere((a) => a.sectionId == activeSecId);
+      }
+      _syncArrowsWithSections();
+      if (!_hasAnyClosedPolygon) {
+        _droneArrows.clear();
+        _selectedDroneArrowId = null;
+        if (_backgroundMode == BackgroundLayerMode.dronePhoto) {
+          _droneSavedArrows.clear();
+        } else {
+          _mapsArrows.clear();
+        }
       }
     });
   }
@@ -8123,10 +8164,10 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
                           ],
                         ),
                         Slider(
-                          value: _setbackMeters,
-                          min: 0.15,
+                          value: _setbackMeters.clamp(0.02, 0.80),
+                          min: 0.02,
                           max: 0.80,
-                          divisions: 13,
+                          divisions: 78,
                           activeColor: const Color(0xFFF59E0B),
                           inactiveColor: const Color(0xFF334155),
                           onChanged: (val) {

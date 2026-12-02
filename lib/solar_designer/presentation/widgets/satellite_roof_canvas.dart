@@ -4,7 +4,13 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle, HardwareKeyboard;
+import 'package:flutter/services.dart'
+    show
+        rootBundle,
+        HardwareKeyboard,
+        KeyDownEvent,
+        KeyUpEvent,
+        LogicalKeyboardKey;
 import 'package:google_fonts/google_fonts.dart';
 import '../../data/services/roof_geometry_service.dart';
 import '../../data/services/satellite_map_service.dart';
@@ -255,6 +261,28 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
   DateTime _lastSelectionTapTime = DateTime.fromMillisecondsSinceEpoch(0);
   Offset? _lastSelectionTapPos;
   int _consecutiveTapCount = 0;
+  bool _isShiftKeyHeld = false;
+
+  bool _handleGlobalKeyEvent(KeyEvent event) {
+    if (event.logicalKey == LogicalKeyboardKey.shiftLeft ||
+        event.logicalKey == LogicalKeyboardKey.shiftRight) {
+      if (event is KeyDownEvent) {
+        _isShiftKeyHeld = true;
+      } else if (event is KeyUpEvent) {
+        _isShiftKeyHeld = false;
+      }
+    }
+    return false;
+  }
+
+  bool get _isShiftPressedNow {
+    return _isShiftKeyHeld ||
+        HardwareKeyboard.instance.isShiftPressed ||
+        HardwareKeyboard.instance.logicalKeysPressed
+            .contains(LogicalKeyboardKey.shiftLeft) ||
+        HardwareKeyboard.instance.logicalKeysPressed
+            .contains(LogicalKeyboardKey.shiftRight);
+  }
 
   // Estados de Manipulação de Orientação e Quedas do Drone
   String? _selectedDroneArrowId;
@@ -297,6 +325,7 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
     }
     _selectedModuleIndex = widget.selectedModuleIndex;
     _selectedDroneArrowId = widget.selectedDroneArrowId;
+    HardwareKeyboard.instance.addHandler(_handleGlobalKeyEvent);
     _loadSolarPanelTexture();
   }
 
@@ -433,6 +462,7 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
     super.dispose();
   }
 
@@ -2043,66 +2073,97 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
     widget.onSelectModule?.call(-1);
   }
 
-  /// Algoritmo que detecta placas contíguas lado a lado na mesma linha
+  /// Resolve ou atribui automaticamente um rowId para todas as placas conectadas
+  /// na mesma linha (horizontal ou coluna vertical contínua) da placa clicada.
+  String? _resolveOrAssignRowIdForModule(int moduleIdx) {
+    if (moduleIdx < 0 || moduleIdx >= widget.modules.length) return null;
+    final targetMod = widget.modules[moduleIdx];
+    final existingRowId = targetMod.rowId;
+    if (existingRowId != null && existingRowId.isNotEmpty) {
+      final count = widget.modules
+          .where((m) => m.rowId == existingRowId && !m.isExcluded)
+          .length;
+      if (count > 1) return existingRowId;
+    }
+
+    final connectedIndices = _findSideBySideConnectedModules(moduleIdx);
+    final newRowId = (existingRowId != null && existingRowId.isNotEmpty)
+        ? existingRowId
+        : 'row_${moduleIdx}_${DateTime.now().microsecondsSinceEpoch}';
+    for (final idx in connectedIndices) {
+      widget.modules[idx].rowId = newRowId;
+    }
+    return newRowId;
+  }
+
+  /// Algoritmo que detecta placas contíguas conectadas na mesma linha (lado a lado
+  /// ou em coluna vertical caso não haja vizinhos laterais)
   List<int> _findSideBySideConnectedModules(int startIdx) {
     if (startIdx < 0 || startIdx >= widget.modules.length) return [];
-    final List<int> result = [startIdx];
-    final Set<int> visited = {startIdx};
-    final List<int> queue = [startIdx];
-
     final baseMod = widget.modules[startIdx];
-    final modWidth = baseMod.widthMeters;
-    final maxGap = modWidth * 1.6;
 
-    while (queue.isNotEmpty) {
-      final currIdx = queue.removeAt(0);
-      final currMod = widget.modules[currIdx];
+    List<int> collectConnected({required bool horizontal}) {
+      final List<int> result = [startIdx];
+      final Set<int> visited = {startIdx};
+      final List<int> queue = [startIdx];
+      final maxGap =
+          horizontal ? baseMod.widthMeters * 1.6 : baseMod.heightMeters * 1.4;
 
-      for (int i = 0; i < widget.modules.length; i++) {
-        if (visited.contains(i)) continue;
-        final candidate = widget.modules[i];
-        if (candidate.isExcluded) continue;
+      while (queue.isNotEmpty) {
+        final currIdx = queue.removeAt(0);
+        final currMod = widget.modules[currIdx];
 
-        // Se já compartilham o mesmo rowId, estão conectadas!
-        if (currMod.rowId != null &&
-            currMod.rowId!.isNotEmpty &&
-            candidate.rowId == currMod.rowId) {
-          visited.add(i);
-          queue.add(i);
-          result.add(i);
-          continue;
-        }
+        for (int i = 0; i < widget.modules.length; i++) {
+          if (visited.contains(i)) continue;
+          final candidate = widget.modules[i];
+          if (candidate.isExcluded) continue;
 
-        // Verifica se estão com orientações compatíveis (paralelas)
-        final angleDiff =
-            (currMod.rotationRadians - candidate.rotationRadians).abs() %
-                math.pi;
-        if (angleDiff > 0.20 && (math.pi - angleDiff) > 0.20) continue;
-
-        // Distância entre centros
-        final dx = candidate.center.x - currMod.center.x;
-        final dy = candidate.center.y - currMod.center.y;
-        final dist = math.sqrt(dx * dx + dy * dy);
-
-        if (dist > 0.1 && dist <= maxGap) {
-          // Projeção nos eixos locais da placa
-          final cosA = math.cos(currMod.rotationRadians);
-          final sinA = math.sin(currMod.rotationRadians);
-          final localX = dx * cosA + dy * sinA;
-          final localY = -dx * sinA + dy * cosA;
-
-          // Alinhamento lado a lado (eixo lateral dominante e deslocamento longitudinal pequeno)
-          if (localX.abs() > 0.25 &&
-              localY.abs() <= (currMod.heightMeters * 0.50)) {
+          if (currMod.rowId != null &&
+              currMod.rowId!.isNotEmpty &&
+              candidate.rowId == currMod.rowId) {
             visited.add(i);
             queue.add(i);
             result.add(i);
+            continue;
+          }
+
+          final angleDiff =
+              (currMod.rotationRadians - candidate.rotationRadians).abs() %
+                  math.pi;
+          if (angleDiff > 0.20 && (math.pi - angleDiff) > 0.20) continue;
+
+          final dx = candidate.center.x - currMod.center.x;
+          final dy = candidate.center.y - currMod.center.y;
+          final dist = math.sqrt(dx * dx + dy * dy);
+
+          if (dist > 0.1 && dist <= maxGap) {
+            final cosA = math.cos(currMod.rotationRadians);
+            final sinA = math.sin(currMod.rotationRadians);
+            final localX = dx * cosA + dy * sinA;
+            final localY = -dx * sinA + dy * cosA;
+
+            final bool matchesAxis = horizontal
+                ? (localX.abs() > 0.25 &&
+                    localY.abs() <= (currMod.heightMeters * 0.50))
+                : (localY.abs() > 0.25 &&
+                    localX.abs() <= (currMod.widthMeters * 0.50));
+
+            if (matchesAxis) {
+              visited.add(i);
+              queue.add(i);
+              result.add(i);
+            }
           }
         }
       }
+      return result;
     }
 
-    return result;
+    final horizontalLine = collectConnected(horizontal: true);
+    if (horizontalLine.length > 1) return horizontalLine;
+
+    final verticalLine = collectConnected(horizontal: false);
+    return verticalLine;
   }
 
   /// Constrói o mini balão de controle flutuante sobre a placa selecionada individualmente
@@ -3981,13 +4042,13 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
       widget.onResumeEditing?.call();
     }
 
-    final bool isShiftPressed = HardwareKeyboard.instance.isShiftPressed;
+    final bool isShiftPressed = _isShiftPressedNow;
 
     // SHIFT + CLIQUE: multi-seleção de linhas ou de módulos individuais
     if (isShiftPressed &&
         _selectionLevel == CanvasSelectionLevel.row &&
         clickedIdx != -1) {
-      final clickedRowId = widget.modules[clickedIdx].rowId;
+      final clickedRowId = _resolveOrAssignRowIdForModule(clickedIdx);
       if (clickedRowId != null) {
         setState(() {
           if (_selectedRowIds.contains(clickedRowId)) {
@@ -4037,6 +4098,25 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
     _lastSelectionTapTime = now;
     _lastSelectionTapPos = localPos;
 
+    if (!isRapidMultiClick &&
+        _selectionLevel == CanvasSelectionLevel.row &&
+        clickedIdx != -1) {
+      // Se uma linha estava selecionada e clicou 1x em uma placa:
+      // deseleciona o conjunto/linha e seleciona somente a placa individual, com mover habilitado
+      setState(() {
+        _selectionLevel = CanvasSelectionLevel.module;
+        _selectedModuleIndices
+          ..clear()
+          ..add(clickedIdx);
+        _selectedModuleIndex = clickedIdx;
+        _selectedRowIds.clear();
+        _isMoveEnabled = true;
+        _consecutiveTapCount = 0;
+      });
+      widget.onSelectModule?.call(clickedIdx);
+      return;
+    }
+
     if (_consecutiveTapCount == 1 || clickedIdx == -1) {
       // 1 CLIQUE: Seleciona todo o polígono com todas as placas
       setState(() {
@@ -4049,7 +4129,7 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
       return;
     } else if (_consecutiveTapCount == 2) {
       // 2 CLIQUES: Seleciona somente a linha (fileira) da placa clicada
-      final clickedRowId = widget.modules[clickedIdx].rowId;
+      final clickedRowId = _resolveOrAssignRowIdForModule(clickedIdx);
       setState(() {
         _selectionLevel = CanvasSelectionLevel.row;
         _selectedRowIds.clear();

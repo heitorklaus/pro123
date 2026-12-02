@@ -3576,6 +3576,8 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
           _verticalSplitRightSubtitleCtrl.text = val.verticalSplitRightSubtitle;
           _verticalSplitRightTaglineCtrl.text = val.verticalSplitRightTagline;
           _verticalSplitRightFooterCtrl.text = val.verticalSplitRightFooter;
+          _verticalSplitFooterBadges =
+              List<CoverFooterBadge>.from(val.verticalSplitFooterBadges);
           _verticalSplitAccentColor = val.verticalSplitAccentColor;
           _selectedSvgTheme = val.selectedSvgTheme;
           _secondaryThemeColor = val.secondaryThemeColor;
@@ -3619,6 +3621,8 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
         _verticalSplitRightSubtitleCtrl.text = updated.verticalSplitRightSubtitle;
         _verticalSplitRightTaglineCtrl.text = updated.verticalSplitRightTagline;
         _verticalSplitRightFooterCtrl.text = updated.verticalSplitRightFooter;
+        _verticalSplitFooterBadges =
+            List<CoverFooterBadge>.from(updated.verticalSplitFooterBadges);
         _verticalSplitAccentColor = updated.verticalSplitAccentColor;
         _selectedSvgTheme = updated.selectedSvgTheme;
         _secondaryThemeColor = updated.secondaryThemeColor;
