@@ -69,6 +69,7 @@ class SatelliteRoofCanvas extends StatefulWidget {
   final Function(Offset delta)? onPanUpdate;
   final ValueChanged<Offset>? onZoomIn;
   final ValueChanged<Offset>? onZoomOut;
+  final ValueChanged<DesignerToolMode>? onToolModeChanged;
   final ValueChanged<int>? onEdgeTap;
   final Function(int vertexIndex, RoofPoint newPointMeters)? onVertexMoved;
   final Function(double dxMeters, double dyMeters)? onModuleGroupMoved;
@@ -161,6 +162,7 @@ class SatelliteRoofCanvas extends StatefulWidget {
     this.onPanUpdate,
     this.onZoomIn,
     this.onZoomOut,
+    this.onToolModeChanged,
     this.onEdgeTap,
     this.onVertexMoved,
     this.onModuleGroupMoved,
@@ -254,6 +256,8 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
   Offset? _rotationPivotScreen;
   double _lastDragAngle = 0.0;
   bool _isPanning = false;
+  bool _isMiddleButtonPanning = false;
+  int? _middlePanPointerId;
   bool _isHoveringModule = false;
   Offset? _panStartScreenPos;
   double _panTotalDistance = 0.0;
@@ -890,8 +894,8 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
       return SystemMouseCursors.wait;
     }
 
-    // 0. Se estiver arrastando a perspectiva da edificação 3D
-    if (_draggingBuildingSectionIndex != -1) {
+    // 0. Se estiver arrastando com o botão do meio ou a perspectiva da edificação 3D
+    if (_isMiddleButtonPanning || _draggingBuildingSectionIndex != -1) {
       return SystemMouseCursors.grabbing;
     }
 
@@ -1176,6 +1180,45 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
 
         return ClipRect(
           child: Listener(
+            onPointerDown: (event) {
+              if (event.kind == PointerDeviceKind.mouse &&
+                  (event.buttons & kMiddleMouseButton) != 0) {
+                setState(() {
+                  _isMiddleButtonPanning = true;
+                  _middlePanPointerId = event.pointer;
+                  _isPanning = true;
+                });
+                widget.onToolModeChanged?.call(DesignerToolMode.pan);
+              }
+            },
+            onPointerMove: (event) {
+              if (_isMiddleButtonPanning &&
+                  event.pointer == _middlePanPointerId) {
+                widget.onPanUpdate?.call(event.delta);
+              }
+            },
+            onPointerUp: (event) {
+              if (_isMiddleButtonPanning &&
+                  event.pointer == _middlePanPointerId) {
+                setState(() {
+                  _isMiddleButtonPanning = false;
+                  _middlePanPointerId = null;
+                  _isPanning = false;
+                });
+                widget.onToolModeChanged?.call(DesignerToolMode.select);
+              }
+            },
+            onPointerCancel: (event) {
+              if (_isMiddleButtonPanning &&
+                  event.pointer == _middlePanPointerId) {
+                setState(() {
+                  _isMiddleButtonPanning = false;
+                  _middlePanPointerId = null;
+                  _isPanning = false;
+                });
+                widget.onToolModeChanged?.call(DesignerToolMode.select);
+              }
+            },
             onPointerSignal: (pointerSignal) {
               if (pointerSignal is PointerScrollEvent) {
                 if (pointerSignal.scrollDelta.dy < 0) {

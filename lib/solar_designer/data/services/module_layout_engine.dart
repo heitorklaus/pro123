@@ -14,6 +14,7 @@ class ModuleLayoutEngine {
     double rowSpacingMeters = 0.04, // 4cm entre fileiras
     double setbackMeters = 0.05, // 5cm de recuo estreito da borda para máximo aproveitamento
     double? customRotationRadians, // Rotação personalizada ou alinhamento com a cumeeira
+    bool alignGridColumns = false, // Mantém colunas/trilhos alinhados ortogonalmente
   }) {
     if (!roof.isClosed || roof.vertices.length < 3) return [];
 
@@ -57,6 +58,7 @@ class ModuleLayoutEngine {
         spacingMeters: spacingMeters,
         rowSpacingMeters: rowSpacingMeters,
         setbackMeters: effectiveSetback,
+        alignGridColumns: alignGridColumns,
       );
       if (packed.length > bestModules.length) {
         bestModules = packed;
@@ -76,6 +78,7 @@ class ModuleLayoutEngine {
     required double spacingMeters,
     required double rowSpacingMeters,
     required double setbackMeters,
+    bool alignGridColumns = false,
   }) {
     final centroid = roof.centroid;
     final cosA = math.cos(rotation);
@@ -101,6 +104,92 @@ class ModuleLayoutEngine {
 
     List<PlacedModule> bestForAngle = [];
     const phases = [0.0, 0.25, 0.50, 0.75];
+
+    if (alignGridColumns) {
+      for (final vPhase in phases) {
+        for (final uPhase in phases) {
+          final List<PlacedModule> current = [];
+          int moduleCounter = 1;
+          int rowCounter = 1;
+
+          final startV = minV + height * 0.5 + setbackMeters + (vPhase * stepY);
+          final startU = minU + width * 0.5 + setbackMeters + (uPhase * stepX);
+
+          for (double v = startV; v <= maxV - height * 0.3; v += stepY) {
+            final String rowId =
+                'auto_row_${rowCounter}_${DateTime.now().microsecondsSinceEpoch}';
+            bool placedInRow = false;
+
+            for (double u = startU; u <= maxU - width * 0.3; u += stepX) {
+              final rotX = u * cosA - v * sinA;
+              final rotY = u * sinA + v * cosA;
+              final worldCenter =
+                  RoofPoint(centroid.x + rotX, centroid.y + rotY);
+
+              final candidate = PlacedModule(
+                id: 'mod_$moduleCounter',
+                rowId: rowId,
+                center: worldCenter,
+                widthMeters: width,
+                heightMeters: height,
+                rotationRadians: rotation,
+                watts: moduleSpec.watts,
+                isExcluded: false,
+              );
+
+              if (RoofGeometryService.isModuleFullyInsideRoof(
+                module: candidate,
+                roof: roof,
+                setbackMeters: setbackMeters,
+              )) {
+                current.add(candidate);
+                moduleCounter++;
+                placedInRow = true;
+              }
+            }
+
+            if (placedInRow) {
+              rowCounter++;
+            }
+          }
+
+          if (current.length > bestForAngle.length) {
+            bestForAngle = current;
+          }
+        }
+      }
+
+      // Testa também o arranjo Piramidal Centralizado por Fileira (ideal para
+      // águas triangulares e trapezoidais, ex: 3 + 2 + 1), tanto do topo quanto da base.
+      for (final reverseV in [false, true]) {
+        for (final vPhase in [0.0, 0.25, 0.5]) {
+          final pyramidal = _packPyramidalCentered(
+            roof: roof,
+            moduleSpec: moduleSpec,
+            width: width,
+            height: height,
+            rotation: rotation,
+            cosA: cosA,
+            sinA: sinA,
+            centroid: centroid,
+            minU: minU,
+            maxU: maxU,
+            minV: minV,
+            maxV: maxV,
+            stepX: stepX,
+            stepY: stepY,
+            fineStepU: fineStepU,
+            setbackMeters: setbackMeters,
+            reverseV: reverseV,
+            vPhase: vPhase,
+          );
+          if (pyramidal.length > bestForAngle.length) {
+            bestForAngle = pyramidal;
+          }
+        }
+      }
+      return bestForAngle;
+    }
 
     for (final vPhase in phases) {
       final List<PlacedModule> current = [];
@@ -157,6 +246,114 @@ class ModuleLayoutEngine {
     }
 
     return bestForAngle;
+  }
+
+  /// Empacota fileiras centralizando o máximo de placas inteiras por faixa
+  /// (esquema piramidal simétrico para triângulos e trapézios: ex. 3 -> 2 -> 1).
+  static List<PlacedModule> _packPyramidalCentered({
+    required RoofPolygon roof,
+    required SolarModuleSpec moduleSpec,
+    required double width,
+    required double height,
+    required double rotation,
+    required double cosA,
+    required double sinA,
+    required RoofPoint centroid,
+    required double minU,
+    required double maxU,
+    required double minV,
+    required double maxV,
+    required double stepX,
+    required double stepY,
+    required double fineStepU,
+    required double setbackMeters,
+    required bool reverseV,
+    required double vPhase,
+  }) {
+    final List<PlacedModule> result = [];
+    int moduleCounter = 1;
+    int rowCounter = 1;
+
+    final double startV = reverseV
+        ? (maxV - height * 0.5 - setbackMeters - vPhase * stepY)
+        : (minV + height * 0.5 + setbackMeters + vPhase * stepY);
+
+    bool hasNextRow(double v) => reverseV
+        ? v >= minV + height * 0.3
+        : v <= maxV - height * 0.3;
+
+    final double deltaV = reverseV ? -stepY : stepY;
+
+    for (double v = startV; hasNextRow(v); v += deltaV) {
+      // Descobre o intervalo [firstValidU, lastValidU] de centros válidos nesta fileira
+      double? firstValidU;
+      double? lastValidU;
+      final double limitU = maxU - width * 0.3;
+      for (double u = minU + width * 0.3; u <= limitU; u += fineStepU) {
+        final rotX = u * cosA - v * sinA;
+        final rotY = u * sinA + v * cosA;
+        final candidate = PlacedModule(
+          id: 'probe',
+          center: RoofPoint(centroid.x + rotX, centroid.y + rotY),
+          widthMeters: width,
+          heightMeters: height,
+          rotationRadians: rotation,
+          watts: moduleSpec.watts,
+        );
+        if (RoofGeometryService.isModuleFullyInsideRoof(
+          module: candidate,
+          roof: roof,
+          setbackMeters: setbackMeters,
+        )) {
+          firstValidU ??= u;
+          lastValidU = u;
+        }
+      }
+
+      if (firstValidU == null || lastValidU == null) continue;
+
+      final span = lastValidU - firstValidU;
+      final count = (span / stepX).floor() + 1;
+      if (count <= 0) continue;
+
+      final midU = (firstValidU + lastValidU) / 2.0;
+      final rowStartU = midU - ((count - 1) * stepX) / 2.0;
+      final String rowId =
+          'pyr_row_${rowCounter}_${DateTime.now().microsecondsSinceEpoch}';
+      bool placedAny = false;
+
+      for (int c = 0; c < count; c++) {
+        final u = rowStartU + c * stepX;
+        final rotX = u * cosA - v * sinA;
+        final rotY = u * sinA + v * cosA;
+        final candidate = PlacedModule(
+          id: 'mod_$moduleCounter',
+          rowId: rowId,
+          center: RoofPoint(centroid.x + rotX, centroid.y + rotY),
+          widthMeters: width,
+          heightMeters: height,
+          rotationRadians: rotation,
+          watts: moduleSpec.watts,
+          isExcluded: false,
+        );
+
+        if (RoofGeometryService.isModuleFullyInsideRoof(
+          module: candidate,
+          roof: roof,
+          setbackMeters: setbackMeters,
+        )) {
+          result.add(candidate);
+          moduleCounter++;
+          placedAny = true;
+        }
+      }
+
+      if (placedAny) {
+        rowCounter++;
+      }
+    }
+
+    return result;
   }
 
   /// Calcula a potência de pico total dos módulos ativos em kWp

@@ -566,6 +566,8 @@ class RoofSection {
   final bool isBuildingObstacle; // Se é uma edificação/prédio/obstáculo (sem placas, apenas simulação de sombra)
   final double? customExtrudeDxMeters; // Deslocamento X da perspectiva 3D customizada
   final double? customExtrudeDyMeters; // Deslocamento Y da perspectiva 3D customizada
+  final bool isAiGenerated; // Se foi gerado pela ferramenta I.A. Telhado (edição exclusiva na popup I.A.)
+  final String? aiGroupId; // Identificador do conjunto de águas gerado pela I.A.
 
   RoofSection({
     required this.id,
@@ -585,6 +587,8 @@ class RoofSection {
     this.isBuildingObstacle = false,
     this.customExtrudeDxMeters,
     this.customExtrudeDyMeters,
+    this.isAiGenerated = false,
+    this.aiGroupId,
   }) : peakHeightMeters = peakHeightMeters ?? baseHeightMeters;
 
   RoofPolygon get polygon => RoofPolygon(vertices: vertices);
@@ -622,6 +626,8 @@ class RoofSection {
     bool? isBuildingObstacle,
     double? customExtrudeDxMeters,
     double? customExtrudeDyMeters,
+    bool? isAiGenerated,
+    String? aiGroupId,
   }) {
     return RoofSection(
       id: id ?? this.id,
@@ -641,6 +647,8 @@ class RoofSection {
       isBuildingObstacle: isBuildingObstacle ?? this.isBuildingObstacle,
       customExtrudeDxMeters: customExtrudeDxMeters ?? this.customExtrudeDxMeters,
       customExtrudeDyMeters: customExtrudeDyMeters ?? this.customExtrudeDyMeters,
+      isAiGenerated: isAiGenerated ?? this.isAiGenerated,
+      aiGroupId: aiGroupId ?? this.aiGroupId,
     );
   }
 }

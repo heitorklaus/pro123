@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:flutter/rendering.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../data/services/ai_roof_architect_service.dart';
 import '../data/services/drone_roof_vision_service.dart';
 import '../data/services/module_layout_engine.dart';
 import '../data/services/roof_geometry_service.dart';
@@ -19,6 +20,7 @@ import '../domain/models/roof_study_model.dart';
 import '../domain/services/brazil_solar_irradiation_service.dart';
 import '../domain/services/solar_shading_engine.dart';
 import '../data/repositories/roof_study_repository.dart';
+import 'widgets/ai_roof_blueprint_dialog.dart';
 import 'widgets/satellite_roof_canvas.dart';
 import 'widgets/roof_study_setup_dialog.dart';
 import 'widgets/roof_height_dialog.dart';
@@ -162,6 +164,8 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
   double _rotationOffsetDegrees = 0.0; // Rotação adicional manual
   int _selectedModuleIndex =
       -1; // Índice da placa selecionada para ações individuais
+  bool _isAiBlueprintDrawMode = false;
+  bool _isRunningAiBlueprint = false;
 
   // Repositório e Catálogo de Componentes da Usina (Módulos, Inversores, Estruturas)
   final ProductRepository _productRepo = ProductRepository();
@@ -209,6 +213,11 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
   // Gerenciamento de Múltiplas Águas / Quedas de Telhado
   final List<RoofSection> _sections = [];
   int _activeSectionIndex = 0;
+  final Map<String, AiRoofBlueprintResult> _aiBlueprintsByGroupId = {};
+  bool get _isActiveSectionAiLocked =>
+      _activeSectionIndex >= 0 &&
+      _activeSectionIndex < _sections.length &&
+      _sections[_activeSectionIndex].isAiGenerated;
   bool _isSectionFinalized = false;
   bool _isCurrentClusterFinalized = false;
   String? _activeClusterId;
@@ -1742,6 +1751,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
 
   // ── Diálogo de Edição Rápida de Medida de Aresta (Conforme Solicitado) ───
   void _editEdgeDimension(int edgeIndex) {
+    if (_isActiveSectionAiLocked) return;
     if (_roofVertices.length < 2 ||
         edgeIndex < 0 ||
         edgeIndex >= _roofVertices.length) {
@@ -1915,6 +1925,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
   }
 
   void _handleVertexMoved(int vertexIndex, RoofPoint newPoint) {
+    if (_isActiveSectionAiLocked) return;
     if (vertexIndex >= 0 && vertexIndex < _roofVertices.length) {
       setState(() {
         _roofVertices[vertexIndex] = newPoint;
@@ -2420,6 +2431,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
   }
 
   void _handleModuleMoved(int index, double dxMeters, double dyMeters) {
+    if (_isActiveSectionAiLocked) return;
     if (index >= 0 && index < _modules.length) {
       setState(() {
         _modules[index] = _modules[index].translate(dxMeters, dyMeters);
@@ -2602,6 +2614,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
   }
 
   void _handleModuleGroupMoved(double dxMeters, double dyMeters) {
+    if (_isActiveSectionAiLocked) return;
     setState(() {
       if (_activeClusterId != null) {
         _modules = _modules.map((m) {
@@ -2620,6 +2633,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
 
   /// Move o polígono do telhado junto com todas as placas solares
   void _handleDrawingMoved(double dxMeters, double dyMeters) {
+    if (_isActiveSectionAiLocked) return;
     setState(() {
       _roofVertices = _roofVertices
           .map((v) => RoofPoint(v.x + dxMeters, v.y + dyMeters))
@@ -4159,6 +4173,11 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
     _syncCurrentSection();
     _syncArrowsWithSections();
 
+    if (_isAiBlueprintDrawMode) {
+      await _runAiRoofBlueprintAnalysis();
+      return;
+    }
+
     final curSec =
         (_activeSectionIndex >= 0 && _activeSectionIndex < _sections.length)
             ? _sections[_activeSectionIndex]
@@ -4231,6 +4250,370 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
         _autoFillModules();
       }
     }
+  }
+
+  // ── Ferramenta Isolada: I.A. Telhado (Planta Baixa 2D Editável) ───────────
+  void _startOrRunAiBlueprintTool() {
+    if (_isRunningAiBlueprint) return;
+    if (_isRoofClosed && _roofVertices.length >= 3) {
+      _runAiRoofBlueprintAnalysis();
+      return;
+    }
+    setState(() {
+      _isAiBlueprintDrawMode = true;
+      _roofVertices.clear();
+      _isRoofClosed = false;
+      _modules.clear();
+      _toolMode = DesignerToolMode.drawRoof;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Desenhe o polígono envolvendo a casa no mapa (duplo clique para fechar e abrir a Planta Baixa 2D I.A.).',
+          style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+        ),
+        backgroundColor: const Color(0xFF6366F1),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
+  Future<void> _runAiRoofBlueprintAnalysis() async {
+    if (_isRunningAiBlueprint || _roofVertices.length < 3) return;
+    setState(() {
+      _isRunningAiBlueprint = true;
+      _isAiBlueprintDrawMode = false;
+    });
+
+    if (mounted) {
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => PopScope(
+          canPop: false,
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 22),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0F172A),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFF38BDF8), width: 1.4),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CircularProgressIndicator(color: Color(0xFF38BDF8)),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Analisando quedas do telhado com I.A...',
+                    style: GoogleFonts.outfit(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Gerando planta baixa 2D arquitetônica editável',
+                    style: GoogleFonts.inter(
+                      color: const Color(0xFF94A3B8),
+                      fontSize: 12,
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    try {
+      Uint8List imageBytes = Uint8List(0);
+      setState(() => _hideHudForCapture = true);
+      await Future.delayed(const Duration(milliseconds: 60));
+      final boundary = _canvasKey.currentContext?.findRenderObject()
+          as RenderRepaintBoundary?;
+      if (boundary != null) {
+        final image = await boundary.toImage(pixelRatio: 1.5);
+        final byteData =
+            await image.toByteData(format: ui.ImageByteFormat.png);
+        if (byteData != null) {
+          imageBytes = byteData.buffer.asUint8List();
+        }
+      }
+      if (mounted) {
+        setState(() => _hideHudForCapture = false);
+      }
+
+      final result = await AiRoofArchitectService.analyzeRoofBlueprint(
+        imageBytes: imageBytes,
+        polygonMeters: List<RoofPoint>.from(_roofVertices),
+        defaultModuleSpec: _selectedModule,
+      );
+
+      if (mounted) {
+        Navigator.of(context, rootNavigator: false).pop(); // fecha loading
+        final applyResult = await AiRoofBlueprintDialog.show(
+          context,
+          result: result,
+          availableModuleSpecs: [
+            _selectedModule,
+            ...SolarModuleSpec.presets
+                .where((p) => p.id != _selectedModule.id),
+          ],
+          onImageGenerated: (pngBytes, updatedBp, mat) {
+            _addAiPreviewToStudyPhotos(
+              pngBytes,
+              label:
+                  'Planta 2D I.A. (${mat.label}) • ${updatedBp.typologyName}',
+            );
+          },
+        );
+        if (applyResult != null && mounted) {
+          _applyAiBlueprintToMap(applyResult);
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _hideHudForCapture = false);
+        Navigator.of(context, rootNavigator: false).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro na análise I.A.: $e'),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isRunningAiBlueprint = false);
+      }
+    }
+  }
+
+  RoofStructureType _mapAiMaterialToStructureType(AiRoofMaterial mat) {
+    switch (mat) {
+      case AiRoofMaterial.slab:
+        return RoofStructureType.flatPlatibanda;
+      case AiRoofMaterial.metallic:
+      case AiRoofMaterial.zinc:
+      case AiRoofMaterial.isothermal:
+      case AiRoofMaterial.fibrocement:
+        return RoofStructureType.monoPitch;
+      case AiRoofMaterial.ceramic:
+      case AiRoofMaterial.concreteTile:
+      case AiRoofMaterial.shingle:
+        return RoofStructureType.gabledCeramic;
+    }
+  }
+
+  void _addAiPreviewToStudyPhotos(Uint8List pngBytes, {required String label}) {
+    if (pngBytes.isEmpty) return;
+    final b64 = base64Encode(pngBytes);
+    final sun = SolarShadingEngine.calculateSunPosition(
+      hourOfDay: _currentSimulationHour,
+      latitude: _latitude,
+      dayOfYear: _selectedDayOfYear,
+    );
+    final sim = SolarShadingEngine.simulateFullDay(
+      sections: _sections,
+      currentHour: _currentSimulationHour,
+      latitude: _latitude,
+      northRotationRadians: _activeNorthRotationRadians,
+      dayOfYear: _selectedDayOfYear,
+    );
+    final totalMods = sim.totalModulesCount;
+    final shaded = sim.shadedAtCurrentHourCount;
+    final ratio = totalMods > 0 ? ((totalMods - shaded) / totalMods) : 1.0;
+
+    setState(() {
+      _capturedStudyPhotos.add(
+        RoofStudyPhoto(
+          id: 'ai_${DateTime.now().millisecondsSinceEpoch}',
+          label: label,
+          hourOfDay: _currentSimulationHour,
+          imageBase64: b64,
+          capturedAt: DateTime.now(),
+          sunElevation: sun.elevationDegrees,
+          sunAzimuth: sun.azimuthDegrees,
+          sunRatio: ratio,
+          totalModules: totalMods,
+          shadedCount: shaded,
+        ),
+      );
+    });
+  }
+
+  void _applyAiBlueprintToMap(
+    AiRoofApplyResult applyResult, {
+    String? existingGroupId,
+  }) {
+    final bp = applyResult.blueprint;
+    if (bp.planes.isEmpty) return;
+
+    final groupId =
+        existingGroupId ?? 'ai_group_${DateTime.now().millisecondsSinceEpoch}';
+    final invRot = -bp.appliedRotationRadians;
+    final cosA = math.cos(invRot);
+    final sinA = math.sin(invRot);
+    final origin = bp.originalCentroidMeters;
+    final structureType = _mapAiMaterialToStructureType(applyResult.material);
+
+    final List<RoofSection> newSections = [];
+    for (int i = 0; i < bp.planes.length; i++) {
+      final plane = bp.planes[i];
+      if (plane.vertices.length < 3) continue;
+
+      final mappedVerts = plane.vertices
+          .map((v) => RoofPoint(
+                origin.x + (v.x * cosA - v.y * sinA),
+                origin.y + (v.x * sinA + v.y * cosA),
+              ))
+          .toList();
+
+      final mappedMods = plane.modules
+          .map((m) => m
+              .rotateAround(const RoofPoint(0, 0), invRot)
+              .translate(origin.x, origin.y))
+          .toList();
+
+      final mapFallRad = plane.fallAngleRadians + invRot;
+      final rotDeg = ((mapFallRad * 180.0 / math.pi) + 90.0) % 360.0;
+
+      newSections.add(
+        RoofSection(
+          id: '${groupId}_plane_${i + 1}',
+          name: '${plane.name} (I.A.)',
+          vertices: mappedVerts,
+          isClosed: true,
+          modules: mappedMods,
+          moduleSpec: plane.moduleSpec,
+          orientation: plane.orientation,
+          rotationDegrees: rotDeg,
+          setbackMeters: 0.05,
+          themeColor: _sectionPalette[i % _sectionPalette.length],
+          roofType: structureType,
+          tiltDegrees: plane.tiltDegrees,
+          isAiGenerated: true,
+          aiGroupId: groupId,
+        ),
+      );
+    }
+
+    if (newSections.isEmpty) return;
+
+    setState(() {
+      _aiBlueprintsByGroupId[groupId] = bp;
+
+      int insertIdx = _sections.length;
+      if (existingGroupId != null) {
+        final firstIdx =
+            _sections.indexWhere((s) => s.aiGroupId == existingGroupId);
+        if (firstIdx >= 0) insertIdx = firstIdx;
+        _sections.removeWhere((s) => s.aiGroupId == existingGroupId);
+      } else if (_activeSectionIndex >= 0 &&
+          _activeSectionIndex < _sections.length) {
+        insertIdx = _activeSectionIndex;
+        _sections.removeAt(_activeSectionIndex);
+      }
+
+      insertIdx = insertIdx.clamp(0, _sections.length);
+      _sections.insertAll(insertIdx, newSections);
+      _activeSectionIndex = insertIdx;
+
+      final firstSec = _sections[_activeSectionIndex];
+      _roofVertices = List.from(firstSec.vertices);
+      _isRoofClosed = true;
+      _modules = List.from(firstSec.modules);
+      _selectedModule = firstSec.moduleSpec;
+      _orientation = firstSec.orientation;
+      _rotationOffsetDegrees = firstSec.rotationDegrees;
+      _toolMode = DesignerToolMode.select;
+      _isSectionFinalized = true;
+      _isAiBlueprintDrawMode = false;
+    });
+
+    if (applyResult.previewImageBytes != null &&
+        applyResult.previewImageBytes!.isNotEmpty) {
+      _addAiPreviewToStudyPhotos(
+        applyResult.previewImageBytes!,
+        label:
+            'Planta 2D I.A. (${applyResult.material.label}) • ${bp.typologyName}',
+      );
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: const Color(0xFF10B981),
+        content: Text(
+          'Conjunto I.A. aplicado no mapa (${newSections.length} águas) e cálculos atualizados!',
+          style: GoogleFonts.inter(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _reopenAiBlueprintForSection(RoofSection sec) async {
+    final groupId = sec.aiGroupId;
+    if (groupId == null) return;
+    final savedBp = _aiBlueprintsByGroupId[groupId];
+    if (savedBp == null) return;
+
+    final applyResult = await AiRoofBlueprintDialog.show(
+      context,
+      result: savedBp,
+      availableModuleSpecs: [
+        _selectedModule,
+        ...SolarModuleSpec.presets.where((p) => p.id != _selectedModule.id),
+      ],
+      onImageGenerated: (pngBytes, updatedBp, mat) {
+        _addAiPreviewToStudyPhotos(
+          pngBytes,
+          label: 'Planta 2D I.A. (${mat.label}) • ${updatedBp.typologyName}',
+        );
+      },
+    );
+
+    if (applyResult != null && mounted) {
+      _applyAiBlueprintToMap(applyResult, existingGroupId: groupId);
+    }
+  }
+
+  void _removeAiGroup(String groupId) {
+    setState(() {
+      _sections.removeWhere((s) => s.aiGroupId == groupId);
+      _aiBlueprintsByGroupId.remove(groupId);
+      if (_sections.isEmpty) {
+        _sections.add(
+          RoofSection(
+            id: 'sec_${DateTime.now().millisecondsSinceEpoch}',
+            name: 'Telhado 1',
+            vertices: [],
+            isClosed: false,
+            modules: [],
+            moduleSpec: _selectedModule,
+            themeColor: _sectionPalette[0],
+          ),
+        );
+      }
+      _activeSectionIndex =
+          _activeSectionIndex.clamp(0, _sections.length - 1);
+      final sec = _sections[_activeSectionIndex];
+      _roofVertices = List.from(sec.vertices);
+      _isRoofClosed = sec.isClosed;
+      _modules = List.from(sec.modules);
+      _selectedModule = sec.moduleSpec;
+      _orientation = sec.orientation;
+      _rotationOffsetDegrees = sec.rotationDegrees;
+      _toolMode = DesignerToolMode.select;
+    });
   }
 
   // ── Preenchimento Automático dos Módulos ──────────────────────────────────
@@ -6227,6 +6610,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
             onCanvasDoubleTap: (_) => _handleCanvasDoubleTap(),
             onZoomIn: _zoomIn,
             onZoomOut: _zoomOut,
+            onToolModeChanged: (mode) => setState(() => _toolMode = mode),
             onEdgeTap: _editEdgeDimension,
             onVertexMoved: _handleVertexMoved,
             onModuleGroupMoved: _handleModuleGroupMoved,
@@ -6257,7 +6641,14 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
             onAddRow: _showAddRowDialog,
             onDeleteRow: _deleteRow,
             onSectionSelected: _selectSection,
-            onDeleteSection: _deleteCurrentSection,
+            onDeleteSection: (idx) {
+              final sec = _sections[idx];
+              if (sec.isAiGenerated && sec.aiGroupId != null) {
+                _removeAiGroup(sec.aiGroupId!);
+              } else {
+                _deleteCurrentSection(idx);
+              }
+            },
             onFinishCurrentSection: _finishCurrentSection,
             onResumeEditing: () => setState(() {
               _isSectionFinalized = false;
@@ -6524,83 +6915,19 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
             label: 'Navegar',
           ),
           const SizedBox(width: 4),
-          _buildToolButton(
-            mode: DesignerToolMode.drawRoof,
-            icon: Icons.polyline_rounded,
-            label: 'Desenhar',
-            isEnabled: _backgroundMode == BackgroundLayerMode.dronePhoto
-                ? _hasDronePhoto
-                : true,
-            disabledTooltip: 'IMPORTE A FOTO DO DRONE PARA DESENHAR',
-            onCustomTap: () {
-              // Se o telhado ativo já está fechado, inicia um novo telhado
-              if (_isRoofClosed && _roofVertices.length >= 3) {
-                _addNewSection();
-              } else {
-                setState(() {
-                  _toolMode = DesignerToolMode.drawRoof;
-                  _isSectionFinalized = false;
-                });
-              }
-            },
-          ),
-          const SizedBox(width: 4),
-          // Tooltip(
-          //   message: 'Nova Edificação: Demarcar prédio ou obstáculo para simular sombreamento (sem placas)',
-          //   child: Material(
-          //     color: Colors.transparent,
-          //     child: InkWell(
-          //       onTap: _addNewBuilding,
-          //       borderRadius: BorderRadius.circular(10),
-          //       child: Container(
-          //         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          //         decoration: BoxDecoration(
-          //           color: const Color(0xFF0284C7).withValues(alpha: 0.18),
-          //           borderRadius: BorderRadius.circular(10),
-          //           border: Border.all(
-          //             color: const Color(0xFF38BDF8).withValues(alpha: 0.50),
-          //             width: 1.2,
-          //           ),
-          //         ),
-          //         child: Row(
-          //           mainAxisSize: MainAxisSize.min,
-          //           children: [
-          //             const Icon(Icons.apartment_rounded, size: 16, color: Color(0xFF38BDF8)),
-          //             const SizedBox(width: 6),
-          //             Text(
-          //               'Nova Edificação',
-          //               style: GoogleFonts.outfit(
-          //                 fontSize: 12,
-          //                 fontWeight: FontWeight.bold,
-          //                 color: const Color(0xFF38BDF8),
-          //               ),
-          //             ),
-          //           ],
-          //         ),
-          //       ),
-          //     ),
-          //   ),
-          // ),
-          const SizedBox(width: 4),
-          _buildToolButton(
-            mode: DesignerToolMode.editModules,
-            icon: Icons.solar_power_rounded,
-            label: 'Módulos ⚡',
-          ),
-          const SizedBox(width: 8),
-          Container(width: 1, height: 24, color: const Color(0xFF334155)),
-          const SizedBox(width: 8),
-
-          // Botão Auto-Fill (Preencher Placas) - Oculto no modo Drone
-          if (_backgroundMode != BackgroundLayerMode.dronePhoto) ...[
+          if (_isActiveSectionAiLocked) ...[
+            // Conjunto criado pela I.A.: editor clássico desabilitado, apenas Editar na Popup I.A. e Remover Conjunto
             ElevatedButton.icon(
-              onPressed: _isRoofClosed ? _autoFillModules : null,
-              icon: const Icon(Icons.flash_on_rounded, size: 16),
-              label: Text('PREENCHER',
-                  style: GoogleFonts.outfit(
-                      fontSize: 12, fontWeight: FontWeight.bold)),
+              onPressed: () =>
+                  _reopenAiBlueprintForSection(_sections[_activeSectionIndex]),
+              icon: const Icon(Icons.edit_rounded, size: 16),
+              label: Text(
+                'Editar Conjunto I.A.',
+                style: GoogleFonts.outfit(
+                    fontSize: 12, fontWeight: FontWeight.bold),
+              ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFF59E0B),
+                backgroundColor: const Color(0xFF6366F1),
                 foregroundColor: Colors.white,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -6609,64 +6936,158 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
               ),
             ),
             const SizedBox(width: 6),
-          ],
+            OutlinedButton.icon(
+              onPressed: () {
+                final gid = _sections[_activeSectionIndex].aiGroupId;
+                if (gid != null) {
+                  _removeAiGroup(gid);
+                } else {
+                  _deleteCurrentSection(_activeSectionIndex);
+                }
+              },
+              icon: const Icon(Icons.delete_outline_rounded,
+                  size: 16, color: Color(0xFFEF4444)),
+              label: Text(
+                'Remover Conjunto',
+                style: GoogleFonts.outfit(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: const Color(0xFFF87171),
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: Color(0xFFEF4444), width: 1.2),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ] else ...[
+            _buildToolButton(
+              mode: DesignerToolMode.drawRoof,
+              icon: Icons.polyline_rounded,
+              label: 'Desenhar',
+              isEnabled: _backgroundMode == BackgroundLayerMode.dronePhoto
+                  ? _hasDronePhoto
+                  : true,
+              disabledTooltip: 'IMPORTE A FOTO DO DRONE PARA DESENHAR',
+              onCustomTap: () {
+                // Se o telhado ativo já está fechado, inicia um novo telhado
+                if (_isRoofClosed && _roofVertices.length >= 3) {
+                  _addNewSection();
+                } else {
+                  setState(() {
+                    _toolMode = DesignerToolMode.drawRoof;
+                    _isSectionFinalized = false;
+                  });
+                }
+              },
+            ),
+            const SizedBox(width: 4),
+            _buildToolButton(
+              mode: DesignerToolMode.editModules,
+              icon: Icons.solar_power_rounded,
+              label: 'Módulos ⚡',
+            ),
+            const SizedBox(width: 8),
+            Container(width: 1, height: 24, color: const Color(0xFF334155)),
+            const SizedBox(width: 8),
 
-          // Botão + Placa Manual (coloca mais uma placa ao conjunto)
-          Tooltip(
-            message: !_isAnyPolygonSelected
-                ? 'Faça um desenho de um telhado e selecione-o para adicionar módulos'
-                : 'Adicionar placa ao telhado selecionado',
-            child: MouseRegion(
-              cursor: _isAnyPolygonSelected
-                  ? SystemMouseCursors.click
-                  : SystemMouseCursors.forbidden,
-              child: Opacity(
-                opacity: !_isAnyPolygonSelected ? 0.45 : 1.0,
-                child: OutlinedButton.icon(
-                  onPressed: _isAnyPolygonSelected ? _addSingleModule : null,
+            // Botão Ferramenta I.A. Telhado (no lugar do botão PREENCHER) - Oculto no modo Drone
+            if (_backgroundMode != BackgroundLayerMode.dronePhoto) ...[
+              Tooltip(
+                message:
+                    'Contorne a casa no mapa para a I.A. detectar todas as quedas e abrir a Planta Baixa 2D editável',
+                child: ElevatedButton.icon(
+                  onPressed:
+                      _isRunningAiBlueprint ? null : _startOrRunAiBlueprintTool,
                   icon: Icon(
-                    Icons.add_rounded,
+                    _isAiBlueprintDrawMode
+                        ? Icons.edit_location_alt_rounded
+                        : Icons.auto_awesome_rounded,
                     size: 16,
-                    color: _isAnyPolygonSelected
-                        ? const Color(0xFF10B981)
-                        : const Color(0xFF94A3B8),
                   ),
                   label: Text(
-                    '+ Placa',
+                    _isAiBlueprintDrawMode
+                        ? 'DESENHE O POLÍGONO'
+                        : 'I.A TELHADO',
                     style: GoogleFonts.outfit(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: _isAnyPolygonSelected
-                          ? Colors.white
-                          : const Color(0xFF94A3B8),
-                    ),
+                        fontSize: 12, fontWeight: FontWeight.bold),
                   ),
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _isAiBlueprintDrawMode
+                        ? const Color(0xFF06B6D4)
+                        : const Color(0xFF6366F1),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+
+            // Botão + Placa Manual (coloca mais uma placa ao conjunto)
+            Tooltip(
+              message: !_isAnyPolygonSelected
+                  ? 'Faça um desenho de um telhado e selecione-o para adicionar módulos'
+                  : 'Adicionar placa ao telhado selecionado',
+              child: MouseRegion(
+                cursor: _isAnyPolygonSelected
+                    ? SystemMouseCursors.click
+                    : SystemMouseCursors.forbidden,
+                child: Opacity(
+                  opacity: !_isAnyPolygonSelected ? 0.45 : 1.0,
+                  child: OutlinedButton.icon(
+                    onPressed:
+                        _isAnyPolygonSelected ? _addSingleModule : null,
+                    icon: Icon(
+                      Icons.add_rounded,
+                      size: 16,
                       color: _isAnyPolygonSelected
                           ? const Color(0xFF10B981)
-                          : const Color(0xFF475569),
-                      width: 1.2,
+                          : const Color(0xFF94A3B8),
                     ),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                    label: Text(
+                      '+ Placa',
+                      style: GoogleFonts.outfit(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: _isAnyPolygonSelected
+                            ? Colors.white
+                            : const Color(0xFF94A3B8),
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide(
+                        color: _isAnyPolygonSelected
+                            ? const Color(0xFF10B981)
+                            : const Color(0xFF475569),
+                        width: 1.2,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 6),
+            const SizedBox(width: 6),
 
-          // Botão Limpar
-          IconButton(
-            onPressed: _roofVertices.isNotEmpty ? _clearRoof : null,
-            icon: const Icon(Icons.delete_outline_rounded,
-                color: Color(0xFFEF4444), size: 20),
-            tooltip: 'Limpar Telhado',
-          ),
+            // Botão Limpar
+            IconButton(
+              onPressed: _roofVertices.isNotEmpty ? _clearRoof : null,
+              icon: const Icon(Icons.delete_outline_rounded,
+                  color: Color(0xFFEF4444), size: 20),
+              tooltip: 'Limpar Telhado',
+            ),
+          ],
 
           // Seletor de Camada de Satélite (Google Maps / Esri) - Oculto no modo Drone
           if (_backgroundMode != BackgroundLayerMode.dronePhoto) ...[
@@ -8753,16 +9174,40 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
                                                   : const Color(0xFF94A3B8),
                                             ),
                                           ),
-                                          if (isCur) ...[
+                                          if (sec.isAiGenerated) ...[
+                                            const SizedBox(width: 4),
+                                            Tooltip(
+                                              message:
+                                                  'Editar Conjunto na Popup I.A.',
+                                              child: InkWell(
+                                                onTap: () =>
+                                                    _reopenAiBlueprintForSection(
+                                                        sec),
+                                                child: const Icon(
+                                                  Icons.edit_rounded,
+                                                  size: 13,
+                                                  color: Color(0xFF38BDF8),
+                                                ),
+                                              ),
+                                            ),
+                                          ] else if (isCur) ...[
                                             const SizedBox(width: 4),
                                             const Icon(Icons.edit_rounded,
                                                 size: 11, color: Colors.amber),
                                           ],
-                                          if (_sections.length > 1) ...[
+                                          if (_sections.length > 1 ||
+                                              sec.isAiGenerated) ...[
                                             const SizedBox(width: 6),
                                             InkWell(
-                                              onTap: () =>
-                                                  _deleteCurrentSection(idx),
+                                              onTap: () {
+                                                if (sec.isAiGenerated &&
+                                                    sec.aiGroupId != null) {
+                                                  _removeAiGroup(
+                                                      sec.aiGroupId!);
+                                                } else {
+                                                  _deleteCurrentSection(idx);
+                                                }
+                                              },
                                               child: const Icon(
                                                   Icons.close_rounded,
                                                   size: 13,
