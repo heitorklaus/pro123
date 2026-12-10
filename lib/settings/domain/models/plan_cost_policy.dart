@@ -173,6 +173,9 @@ class PlanCostPolicy {
     _catalog = [for (final id in orderedIds) byId[id]!];
   }
 
+  static bool isUnlimitedTier(String? tier) =>
+      (tier ?? '').trim().toLowerCase() == 'unlimited';
+
   static PlanCatalogItem findPlan(String? tier) {
     final norm = normalizeTier(tier);
     return _catalog.firstWhere(
@@ -183,6 +186,7 @@ class PlanCostPolicy {
 
   static String normalizeTier(String? tier) {
     final t = (tier ?? 'premium').trim().toLowerCase();
+    if (t == 'unlimited') return 'unlimited';
     for (final p in _catalog) {
       if (p.id == t) return p.id;
     }
@@ -191,13 +195,16 @@ class PlanCostPolicy {
     return 'premium';
   }
 
-  static String tierDisplayName(String? tier) => findPlan(tier).title;
+  static String tierDisplayName(String? tier) =>
+      isUnlimitedTier(tier) ? 'LIVRE (ILIMITADO)' : findPlan(tier).title;
 
   /// Valor mensal cobrado do cliente em R$.
-  static double planPriceBrl(String? tier) => findPlan(tier).monthlyPriceBrl;
+  static double planPriceBrl(String? tier) =>
+      isUnlimitedTier(tier) ? 0.0 : findPlan(tier).monthlyPriceBrl;
 
   /// Teto máximo de custo mensal permitido (20% do valor do plano) para garantir 80% de lucro.
   static double maxMonthlyCostBrl(String? tier) {
+    if (isUnlimitedTier(tier)) return 0.0;
     return planPriceBrl(tier) * maxCostRatioOfPlan;
   }
 

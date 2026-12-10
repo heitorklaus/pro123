@@ -1585,9 +1585,17 @@ class _AutomationCoverCustomizerDialogState extends State<AutomationCoverCustomi
                           subtitle: _current.coverHeadline.isNotEmpty ? _current.coverHeadline : 'AUTOMAÇÃO RESIDENCIAL',
                           clientName: 'João da Silva Santos',
                           locationAndDate: 'Brasil • 2026',
-                          companyPhone: '(11) 98765-4321',
-                          companyEmail: 'contato@empresa.com.br',
-                          companyWebsite: 'www.empresa.com.br',
+                          companyName: _current.companyName,
+                          companyDoc: _current.companyDoc,
+                          companyPhone: _current.companyPhone.isNotEmpty
+                              ? _current.companyPhone
+                              : '(11) 98765-4321',
+                          companyEmail: _current.companyEmail.isNotEmpty
+                              ? _current.companyEmail
+                              : 'contato@empresa.com.br',
+                          companyWebsite: _current.companyWebsite.isNotEmpty
+                              ? _current.companyWebsite
+                              : 'www.empresa.com.br',
                           companyLogoBase64: _current.companyLogoBase64,
                           photoUrl: AutomationSettingsService.getBigCoverUrl(
                             _current.selectedCoverTemplate.isNotEmpty

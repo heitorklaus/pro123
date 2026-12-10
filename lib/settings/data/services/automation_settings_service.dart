@@ -376,41 +376,69 @@ class AutomationSettingsService {
     AutomationSettingsModel finalModel = model ?? AutomationSettingsModel(companyId: id);
 
     // ── INTEGRAÇÃO COM CADASTRO OFICIAL DA EMPRESA (CNPJ / RECEITA) ──
-    // Se os dados da empresa estiverem vazios ou com o placeholder fictício mockado ('ARBO AUTOMAÇÃO'),
-    // busca os dados reais da empresa cadastrada no CompanyService.
-    final bool needsCompanySync = finalModel.companyName.isEmpty ||
-        finalModel.companyName == 'ARBO AUTOMAÇÃO' ||
-        finalModel.companyDoc == '12.345.678/0001-90';
+    // Sempre sincroniza os dados institucionais reais da empresa cadastrada no CompanyService
+    // para que alterações em Configurações reflitam imediatamente na capa e no Personalizar PDF.
+    try {
+      final company = await CompanyService.getCompany(
+          companyId: id != 'default_company' ? id : null);
+      if (company != null &&
+          (company.name.isNotEmpty || company.document.isNotEmpty)) {
+        final effectiveName = company.tradeName?.trim().isNotEmpty == true
+            ? company.tradeName!.trim()
+            : (company.name.trim().isNotEmpty
+                ? company.name.trim()
+                : (company.corporateName ?? finalModel.companyName));
 
-    if (needsCompanySync) {
-      try {
-        final company = await CompanyService.getCompany(companyId: id != 'default_company' ? id : null);
-        if (company != null && (company.name.isNotEmpty || company.document.isNotEmpty)) {
-          final effectiveName = company.tradeName?.trim().isNotEmpty == true
-              ? company.tradeName!.trim()
-              : (company.name.trim().isNotEmpty ? company.name.trim() : (company.corporateName ?? finalModel.companyName));
-
-          finalModel = finalModel.copyWith(
-            companyName: effectiveName.isNotEmpty ? effectiveName : finalModel.companyName,
-            companyDoc: company.document.isNotEmpty ? company.document : finalModel.companyDoc,
-            companyPhone: company.phone.isNotEmpty ? company.phone : finalModel.companyPhone,
-            companyEmail: (company.email?.isNotEmpty == true ? company.email : company.companyEmail) ?? finalModel.companyEmail,
-            companyWebsite: company.website?.isNotEmpty == true ? company.website! : finalModel.companyWebsite,
-            companyInstagram: company.instagram?.isNotEmpty == true ? company.instagram! : finalModel.companyInstagram,
-            companySlogan: company.slogan?.isNotEmpty == true ? company.slogan! : finalModel.companySlogan,
-            companyLogoBase64: company.logoBase64 ?? finalModel.companyLogoBase64,
-            cep: company.zipCode?.isNotEmpty == true ? company.zipCode! : finalModel.cep,
-            logradouro: company.street?.isNotEmpty == true ? company.street! : finalModel.logradouro,
-            numero: company.number?.isNotEmpty == true ? company.number! : finalModel.numero,
-            complemento: company.complement?.isNotEmpty == true ? company.complement! : finalModel.complemento,
-            bairro: company.neighborhood?.isNotEmpty == true ? company.neighborhood! : finalModel.bairro,
-            cidade: company.city?.isNotEmpty == true ? company.city! : finalModel.cidade,
-            uf: company.state?.isNotEmpty == true ? company.state! : finalModel.uf,
-          );
-        }
-      } catch (e) {
-        debugPrint('[AutomationSettingsService] Falha ao hidratar com dados da empresa: $e');
+        finalModel = finalModel.copyWith(
+          companyName: effectiveName.isNotEmpty
+              ? effectiveName
+              : finalModel.companyName,
+          companyDoc: company.document.isNotEmpty
+              ? company.document
+              : finalModel.companyDoc,
+          companyPhone:
+              company.phone.isNotEmpty ? company.phone : finalModel.companyPhone,
+          companyEmail: (company.email?.isNotEmpty == true
+                  ? company.email
+                  : company.companyEmail) ??
+              finalModel.companyEmail,
+          companyWebsite: company.website?.isNotEmpty == true
+              ? company.website!
+              : finalModel.companyWebsite,
+          companyInstagram: company.instagram?.isNotEmpty == true
+              ? company.instagram!
+              : finalModel.companyInstagram,
+          companySlogan: company.slogan?.isNotEmpty == true
+              ? company.slogan!
+              : finalModel.companySlogan,
+          companyLogoBase64:
+              company.logoBase64 ?? finalModel.companyLogoBase64,
+          cep: company.zipCode?.isNotEmpty == true
+              ? company.zipCode!
+              : finalModel.cep,
+          logradouro: company.street?.isNotEmpty == true
+              ? company.street!
+              : finalModel.logradouro,
+          numero: company.number?.isNotEmpty == true
+              ? company.number!
+              : finalModel.numero,
+          complemento: company.complement?.isNotEmpty == true
+              ? company.complement!
+              : finalModel.complemento,
+          bairro: company.neighborhood?.isNotEmpty == true
+              ? company.neighborhood!
+              : finalModel.bairro,
+          cidade: company.city?.isNotEmpty == true
+              ? company.city!
+              : finalModel.cidade,
+          uf: company.state?.isNotEmpty == true
+              ? company.state!
+              : finalModel.uf,
+        );
       }
+    } catch (e) {
+      debugPrint(
+          '[AutomationSettingsService] Falha ao hidratar com dados da empresa: $e');
     }
 
     return finalModel;

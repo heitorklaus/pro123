@@ -1074,17 +1074,33 @@ class AutomationProposalPdfService {
             crossAxisAlignment: pw.CrossAxisAlignment.end,
             children: [
               if (logoBytes != null)
-                pw.Image(pw.MemoryImage(logoBytes), height: 48, fit: pw.BoxFit.contain)
-              else
+                pw.Image(pw.MemoryImage(logoBytes), height: 48, fit: pw.BoxFit.contain),
+              if (settings.companyName.isNotEmpty || logoBytes == null) ...[
+                if (logoBytes != null) pw.SizedBox(height: 6),
                 pw.Text(
                   settings.companyName.isNotEmpty ? settings.companyName.toUpperCase() : 'SUA EMPRESA',
+                  textAlign: pw.TextAlign.right,
                   style: pw.TextStyle(
                     font: fontMontserratBlack,
-                    fontSize: 18,
+                    fontSize: logoBytes != null ? 11 : 18,
                     fontWeight: pw.FontWeight.bold,
                     color: PdfColor.fromInt(0xFF0F172A),
                   ),
                 ),
+              ],
+              if (settings.companyDoc.isNotEmpty &&
+                  settings.companyDoc != '12.345.678/0001-90') ...[
+                pw.SizedBox(height: 2),
+                pw.Text(
+                  'CNPJ: ${settings.companyDoc}',
+                  textAlign: pw.TextAlign.right,
+                  style: pw.TextStyle(
+                    font: fontMontserratSemiBold,
+                    fontSize: 9.5,
+                    color: PdfColor.fromInt(0xFF475569),
+                  ),
+                ),
+              ],
               pw.SizedBox(height: 32),
               pw.Text(
                 settings.coverTag.isNotEmpty ? settings.coverTag.toUpperCase() : 'PROPOSTA\nDE SERVIÇO',

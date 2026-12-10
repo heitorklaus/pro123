@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../app/theme/app_colors.dart';
+import '../../app/widgets/feature_guided_tour.dart';
 import '../../auth/domain/models/user_model.dart';
 import '../../settings/data/services/ai_usage_telemetry_service.dart';
 import '../../settings/data/services/system_settings_service.dart';
@@ -634,6 +635,40 @@ class _MasterAiQuotasViewState extends State<MasterAiQuotasView>
                       : 'Novos cadastros de usuários DESABILITADOS!'),
                   backgroundColor:
                       val ? const Color(0xFF6366F1) : const Color(0xFFF59E0B),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+            }
+          },
+        ),
+        const SizedBox(height: 12),
+        _buildSwitchCard(
+          isDark: isDark,
+          isMobile: isMobile,
+          title: 'Tour "Dicas da Tela" (Todos os Módulos)',
+          subtitle: _config.moduleTipsTourEnabled
+              ? 'LIGADO • Exibe o guia de boas-vindas e botão Dicas da Tela em todos os módulos'
+              : 'DESLIGADO • Tour e botão Dicas da Tela removidos de todos os módulos',
+          value: _config.moduleTipsTourEnabled,
+          activeColor: const Color(0xFFF59E0B),
+          inactiveColor: const Color(0xFF64748B),
+          icon: Icons.lightbulb_rounded,
+          onChanged: (val) async {
+            final updated = _config.copyWith(moduleTipsTourEnabled: val);
+            setState(() => _config = updated);
+            FeatureTourSupportRegistry.tourEnabledNotifier.value = val;
+            await SystemSettingsService.saveGlobalConfig(
+              updated,
+              updatedBy: widget.currentUser?.email ?? 'heitorklaus@hotmail.com',
+            );
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(val
+                      ? 'Tour "Dicas da Tela" LIGADO em todos os módulos!'
+                      : 'Tour "Dicas da Tela" DESLIGADO em todos os módulos!'),
+                  backgroundColor:
+                      val ? const Color(0xFFF59E0B) : const Color(0xFF475569),
                   behavior: SnackBarBehavior.floating,
                 ),
               );

@@ -11,6 +11,7 @@ import '../../auth/domain/models/user_model.dart';
 import '../../products/presentation/category_dialogs.dart';
 import '../data/repositories/supplier_repository.dart';
 import '../domain/models/supplier_model.dart';
+import 'widgets/company_whatsapp_connect_dialog.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ENTRY POINT: Inserido diretamente no miolo do DashboardPage (SPA Container)
@@ -255,6 +256,61 @@ class _SupplierTableViewState extends State<_SupplierTableView> {
                   ],
                 ),
               ),
+
+              // Botão Conectar WhatsApp da Conta (somente Administrador)
+              if (() {
+                final u = widget.currentUser ?? _currentUser;
+                final r = (u?.role ?? '').toLowerCase();
+                final cid = u?.effectiveCompanyId ?? '';
+                return cid.isNotEmpty &&
+                    (r == 'admin' || r == 'superadmin' || r == 'master');
+              }()) ...[
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () {
+                      final u = widget.currentUser ?? _currentUser;
+                      final cid = u?.effectiveCompanyId ?? '';
+                      if (cid.isNotEmpty) {
+                        CompanyWhatsappConnectDialog.show(context,
+                            companyId: cid);
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(12),
+                    child: Ink(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.45),
+                        ),
+                      ),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isMobile ? 12 : 16,
+                        vertical: 11,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.qr_code_2_rounded,
+                              color: Color(0xFF10B981), size: 18),
+                          const SizedBox(width: 6),
+                          Text(
+                            isMobile ? 'WHATSAPP' : 'WHATSAPP DA CONTA',
+                            style: GoogleFonts.inter(
+                              color: const Color(0xFF10B981),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12.5,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
 
               // Botão Novo Fornecedor
               if (widget.currentUser?.canCreateSuppliers ?? _currentUser?.canCreateSuppliers ?? false) ...[
@@ -606,6 +662,28 @@ class _SupplierRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(fontSize: 11, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
                 ),
+                if (supplier.activeForWhatsappQuote) ...[
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(
+                        color: const Color(0xFF10B981).withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Text(
+                      '${supplier.quoteColorEmoji?.isNotEmpty == true ? '${supplier.quoteColorEmoji} ' : '📲 '}Cotação WhatsApp${supplier.quoteSellerName?.isNotEmpty == true ? ' • ${supplier.quoteSellerName}' : ''}',
+                      style: GoogleFonts.inter(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF10B981),
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -925,6 +1003,9 @@ class _SupplierFormCardState extends State<_SupplierFormCard> {
   final _emailCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _contactCtrl = TextEditingController();
+  final _whatsappCtrl = TextEditingController();
+  final _quoteSellerNameCtrl = TextEditingController();
+  final _quoteGreetingCtrl = TextEditingController(text: 'tudo bem?');
 
   // Endereço (ViaCEP)
   final _zipCtrl = TextEditingController();
@@ -946,6 +1027,11 @@ class _SupplierFormCardState extends State<_SupplierFormCard> {
   String? _zipError;
   String? _errorMessage;
   bool _isPublicForCompany = false;
+  bool _activeForWhatsappQuote = false;
+  String _quoteColorEmoji = '🟦';
+  static const List<String> _whatsappColorEmojis = [
+    '🟦', '🟩', '🟨', '🟧', '🟥', '🟪', '🟫', '⬛', '⬜', '🔶', '🔷', '🔺', '🟤',
+  ];
   List<String> _sharedWithUserIds = [];
 
   bool get _isEditing => widget.supplier != null;
@@ -962,6 +1048,8 @@ class _SupplierFormCardState extends State<_SupplierFormCard> {
     if (_isEditing) {
       final s = widget.supplier!;
       _isPublicForCompany = s.isPublicForCompany;
+      _activeForWhatsappQuote = s.activeForWhatsappQuote;
+      _quoteColorEmoji = s.quoteColorEmoji?.isNotEmpty == true ? s.quoteColorEmoji! : '🟦';
       _sharedWithUserIds = List<String>.from(s.sharedWithUserIds);
       _tradeNameCtrl.text = s.tradeName;
       _corpNameCtrl.text = s.corporateName;
@@ -971,6 +1059,12 @@ class _SupplierFormCardState extends State<_SupplierFormCard> {
       _emailCtrl.text = s.email;
       _phoneCtrl.text = s.phone;
       _contactCtrl.text = s.contactPerson ?? '';
+      _whatsappCtrl.text = s.whatsapp ?? '';
+      _quoteSellerNameCtrl.text = s.quoteSellerName ??
+          (RegExp(r'[a-zA-ZÀ-ÿ]').hasMatch(s.contactPerson ?? '')
+              ? (s.contactPerson ?? '')
+              : '');
+      _quoteGreetingCtrl.text = s.quoteGreeting?.isNotEmpty == true ? s.quoteGreeting! : 'tudo bem?';
       _zipCtrl.text = s.zipCode ?? '';
       _streetCtrl.text = s.street ?? '';
       _numCtrl.text = s.addressNumber ?? '';
@@ -994,6 +1088,9 @@ class _SupplierFormCardState extends State<_SupplierFormCard> {
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
     _contactCtrl.dispose();
+    _whatsappCtrl.dispose();
+    _quoteSellerNameCtrl.dispose();
+    _quoteGreetingCtrl.dispose();
     _zipCtrl.dispose();
     _streetCtrl.dispose();
     _numCtrl.dispose();
@@ -1098,6 +1195,11 @@ class _SupplierFormCardState extends State<_SupplierFormCard> {
           email: email,
           phone: phone,
           contactPerson: n(_contactCtrl.text),
+          whatsapp: n(_whatsappCtrl.text),
+          quoteSellerName: n(_quoteSellerNameCtrl.text),
+          quoteColorEmoji: _quoteColorEmoji,
+          quoteGreeting: n(_quoteGreetingCtrl.text) ?? 'tudo bem?',
+          activeForWhatsappQuote: _activeForWhatsappQuote,
           zipCode: n(_zipCtrl.text),
           street: n(_streetCtrl.text),
           addressNumber: n(_numCtrl.text),
@@ -1131,6 +1233,11 @@ class _SupplierFormCardState extends State<_SupplierFormCard> {
           email: email,
           phone: phone,
           contactPerson: n(_contactCtrl.text),
+          whatsapp: n(_whatsappCtrl.text),
+          quoteSellerName: n(_quoteSellerNameCtrl.text),
+          quoteColorEmoji: _quoteColorEmoji,
+          quoteGreeting: n(_quoteGreetingCtrl.text) ?? 'tudo bem?',
+          activeForWhatsappQuote: _activeForWhatsappQuote,
           zipCode: n(_zipCtrl.text),
           street: n(_streetCtrl.text),
           addressNumber: n(_numCtrl.text),
@@ -1805,6 +1912,174 @@ class _SupplierFormCardState extends State<_SupplierFormCard> {
             ),
             const SizedBox(height: 20),
           ],
+
+          // ── Cotação Automática via WhatsApp (Bot) ────────────────────────
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? const Color(0xFF064E3B).withValues(alpha: 0.25)
+                  : const Color(0xFFECFDF5),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: const Color(0xFF10B981).withValues(alpha: 0.35),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  activeColor: const Color(0xFF10B981),
+                  title: Text(
+                    '📲 Receber Cotações Automáticas no WhatsApp',
+                    style: GoogleFonts.inter(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: isDark ? Colors.white : const Color(0xFF065F46),
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Quando ativo, este fornecedor recebe os pedidos de cotação enviados pelo bot do WhatsApp.',
+                    style: GoogleFonts.inter(
+                      fontSize: 11.5,
+                      color: isDark
+                          ? const Color(0xFFA7F3D0)
+                          : const Color(0xFF047857),
+                    ),
+                  ),
+                  value: _activeForWhatsappQuote,
+                  onChanged: (val) =>
+                      setState(() => _activeForWhatsappQuote = val),
+                ),
+                if (_activeForWhatsappQuote) ...[
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _quoteSellerNameCtrl,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Nome do Vendedor',
+                      hintText: 'Ex: Elandia, Carlos, Pedro...',
+                      prefixIcon: Icon(Icons.person_outline_rounded,
+                          color: Color(0xFF10B981)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _whatsappCtrl,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(
+                            labelText: 'WhatsApp para Cotação',
+                            hintText: 'Ex: (11) 99999-9999 (se vazio usa Telefone)',
+                            prefixIcon: Icon(Icons.chat_outlined,
+                                color: Color(0xFF10B981)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _quoteGreetingCtrl,
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(
+                            labelText: 'Saudação Inicial',
+                            hintText: 'tudo bem?',
+                            prefixIcon: Icon(Icons.waving_hand_outlined,
+                                color: Color(0xFF10B981)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Cor / Símbolo da Empresa nas respostas do WhatsApp:',
+                    style: GoogleFonts.inter(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: isDark
+                          ? const Color(0xFFA7F3D0)
+                          : const Color(0xFF065F46),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _whatsappColorEmojis.map((emoji) {
+                      final isSelected = _quoteColorEmoji == emoji;
+                      return InkWell(
+                        onTap: () => setState(() => _quoteColorEmoji = emoji),
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? const Color(0xFF10B981).withValues(alpha: 0.28)
+                                : (isDark
+                                    ? const Color(0xFF0F172A)
+                                    : Colors.white),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: isSelected
+                                  ? const Color(0xFF10B981)
+                                  : (isDark
+                                      ? const Color(0xFF334155)
+                                      : const Color(0xFFCBD5E1)),
+                              width: isSelected ? 2 : 1,
+                            ),
+                          ),
+                          child: Text(emoji, style: const TextStyle(fontSize: 18)),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    () {
+                      final seller = _quoteSellerNameCtrl.text.trim();
+                      final rawContact = _contactCtrl.text.trim();
+                      final fallbackContact =
+                          RegExp(r'[a-zA-ZÀ-ÿ]').hasMatch(rawContact)
+                              ? rawContact
+                              : '';
+                      final contact =
+                          seller.isNotEmpty ? seller : fallbackContact;
+                      final greeting = _quoteGreetingCtrl.text.trim().isNotEmpty
+                          ? _quoteGreetingCtrl.text.trim()
+                          : 'tudo bem?';
+                      final alreadyHasName = contact.isNotEmpty &&
+                          greeting
+                              .toLowerCase()
+                              .contains(contact.toLowerCase());
+                      String prefix;
+                      if (contact.isNotEmpty && !alreadyHasName) {
+                        prefix = greeting.startsWith(',')
+                            ? '$contact$greeting'
+                            : '$contact $greeting';
+                      } else {
+                        prefix = greeting;
+                      }
+                      return 'Prévia da mensagem: "$prefix, Bom dia, faz uma proposta..."';
+                    }(),
+                    style: GoogleFonts.inter(
+                      fontSize: 11.5,
+                      fontStyle: FontStyle.italic,
+                      color: isDark
+                          ? const Color(0xFF6EE7B7)
+                          : const Color(0xFF047857),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
 
           VisibilitySelectorCard(
             currentUser: widget.currentUser,

@@ -625,7 +625,7 @@ class SolarProposalPdfService {
             pageFormat: PdfPageFormat.a4,
             margin: pw.EdgeInsets.zero,
             build: (context) => _buildProgrammaticPageLayout(
-              pageTitle: 'SIMULAÇÃO SOLAR • ${_formatHour(photo.hourOfDay)}',
+              pageTitle: 'SIMULAÇÃO SOLAR | ${_formatHour(photo.hourOfDay)}',
               pageNumber: curPage++,
               totalPages: totalPages,
               primaryColor: primaryColor,
@@ -907,20 +907,38 @@ class SolarProposalPdfService {
             children: [
               if (logoBytes != null)
                 pw.Image(pw.MemoryImage(logoBytes),
-                    height: 48, fit: pw.BoxFit.contain)
-              else
+                    height: 48, fit: pw.BoxFit.contain),
+              if ((settings.companyName != null &&
+                      settings.companyName!.isNotEmpty) ||
+                  logoBytes == null) ...[
+                if (logoBytes != null) pw.SizedBox(height: 6),
                 pw.Text(
                   (settings.companyName != null &&
                           settings.companyName!.isNotEmpty)
                       ? settings.companyName!.toUpperCase()
                       : 'SUA EMPRESA',
+                  textAlign: pw.TextAlign.right,
                   style: pw.TextStyle(
                     font: fontMontserratBlack,
-                    fontSize: 18,
+                    fontSize: logoBytes != null ? 11 : 18,
                     fontWeight: pw.FontWeight.bold,
                     color: PdfColor.fromInt(0xFF0F172A),
                   ),
                 ),
+              ],
+              if (settings.companyDocument != null &&
+                  settings.companyDocument!.isNotEmpty) ...[
+                pw.SizedBox(height: 2),
+                pw.Text(
+                  'CNPJ: ${settings.companyDocument}',
+                  textAlign: pw.TextAlign.right,
+                  style: pw.TextStyle(
+                    font: fontMontserratSemiBold,
+                    fontSize: 9.5,
+                    color: PdfColor.fromInt(0xFF475569),
+                  ),
+                ),
+              ],
               pw.SizedBox(height: 32),
               pw.Text(
                 settings.coverTitle.isNotEmpty
@@ -961,7 +979,7 @@ class SolarProposalPdfService {
               ),
               pw.SizedBox(height: 4),
               pw.Text(
-                '${kwp.toStringAsFixed(2)} kWp • ${generationMonthly.toStringAsFixed(0)} kWh/mês',
+                '${kwp.toStringAsFixed(2)} kWp | ${generationMonthly.toStringAsFixed(0)} kWh/mês',
                 textAlign: pw.TextAlign.right,
                 style: pw.TextStyle(
                   font: fontMontserratBold,
@@ -971,7 +989,7 @@ class SolarProposalPdfService {
               ),
               pw.SizedBox(height: 4),
               pw.Text(
-                'Brasil • 2026',
+                'Brasil | 2026',
                 textAlign: pw.TextAlign.right,
                 style: pw.TextStyle(
                   font: fontMontserratSemiBold,
@@ -1466,6 +1484,54 @@ class SolarProposalPdfService {
             ),
           ),
 
+        // 7B. Dados da Empresa (Nome Fantasia & CNPJ - Bloco Independente)
+        if (settings.coverShowCompanyInfo &&
+            ((settings.companyName != null &&
+                    settings.companyName!.isNotEmpty) ||
+                (settings.companyDocument != null &&
+                    settings.companyDocument!.isNotEmpty)))
+          pw.Positioned(
+            left: (a4W * settings.coverCompanyInfoPositionX)
+                .clamp(-a4W * 0.4, a4W * 0.92),
+            top: (a4H * settings.coverCompanyInfoPositionY)
+                .clamp(-a4H * 0.2, a4H * 0.95),
+            child: pw.SizedBox(
+              width: settings.coverCompanyInfoWidth.clamp(100.0, a4W),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  if (settings.companyName != null &&
+                      settings.companyName!.isNotEmpty)
+                    pw.Text(
+                      settings.companyName!.toUpperCase(),
+                      style: pw.TextStyle(
+                        font: rightBlockFontBold ?? fontMontserratBold,
+                        fontSize: settings.coverCompanyInfoFontSize,
+                        fontWeight: pw.FontWeight.bold,
+                        color: PdfColor.fromInt(
+                            settings.coverCompanyInfoColorValue),
+                      ),
+                      maxLines: 2,
+                    ),
+                  if (settings.companyDocument != null &&
+                      settings.companyDocument!.isNotEmpty) ...[
+                    pw.SizedBox(height: 2),
+                    pw.Text(
+                      'CNPJ: ${settings.companyDocument}',
+                      style: pw.TextStyle(
+                        font: fontMontserratSemiBold,
+                        fontSize: settings.coverCompanyInfoFontSize * 0.88,
+                        color: PdfColor.fromInt(
+                            settings.coverCompanyInfoSecondaryColorValue),
+                      ),
+                      maxLines: 1,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+
         // 8. Textos Personalizados Extras Adicionados pelo Usuário
         for (final textItem in settings.customTextItems)
           pw.Positioned(
@@ -1765,7 +1831,7 @@ class SolarProposalPdfService {
                       color: titleColor,
                       letterSpacing: 1.5)),
               if (subtitle.isNotEmpty || tag.isNotEmpty)
-                pw.Text('$subtitle ${tag.isNotEmpty ? "• $tag" : ""}',
+                pw.Text('$subtitle ${tag.isNotEmpty ? "| $tag" : ""}',
                     style: pw.TextStyle(
                         font: fontSemiBold, fontSize: 8, color: subColor)),
             ],
@@ -2125,6 +2191,18 @@ class SolarProposalPdfService {
           ),
         );
     }
+  }
+
+  static String _sanitizePdfText(String input) {
+    if (input.isEmpty) return input;
+    return input
+        .replaceAll('•', '|')
+        .replaceAll('–', '-')
+        .replaceAll('—', '-')
+        .replaceAll(RegExp(r'[\uD800-\uDFFF]'), '')
+        .replaceAll(RegExp(r'[\u2600-\u27BF]'), '')
+        .replaceAll(RegExp(r'\s{2,}'), ' ')
+        .trim();
   }
 
   static pw.Widget _buildPdfCoverFooter({
@@ -2797,7 +2875,7 @@ class SolarProposalPdfService {
                   ),
                   pw.SizedBox(height: 4),
                   pw.Text(
-                    'Emissão: ${DateFormat('dd/MM/yyyy').format(proposal.createdAt)}  •  Validade: ${proposal.validityDays} dias  •  Proposta: ${proposal.proposalNumber}',
+                    'Emissão: ${DateFormat('dd/MM/yyyy').format(proposal.createdAt)}  |  Validade: ${proposal.validityDays} dias  |  Proposta: ${proposal.proposalNumber}',
                     style: pw.TextStyle(
                       fontSize: 8.0,
                       color: PdfColor.fromInt(0xFF94A3B8),
@@ -2860,6 +2938,54 @@ class SolarProposalPdfService {
                     ),
                     maxLines: 1,
                   ),
+                ],
+              ),
+            ),
+          ),
+
+        // 7B. Dados da Empresa (Nome Fantasia & CNPJ - Bloco Independente)
+        if (settings.coverShowCompanyInfo &&
+            ((settings.companyName != null &&
+                    settings.companyName!.isNotEmpty) ||
+                (settings.companyDocument != null &&
+                    settings.companyDocument!.isNotEmpty)))
+          pw.Positioned(
+            left: (a4W * settings.coverCompanyInfoPositionX)
+                .clamp(-a4W * 0.4, a4W * 0.92),
+            top: (a4H * settings.coverCompanyInfoPositionY)
+                .clamp(-a4H * 0.2, a4H * 0.95),
+            child: pw.SizedBox(
+              width: settings.coverCompanyInfoWidth.clamp(100.0, a4W),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  if (settings.companyName != null &&
+                      settings.companyName!.isNotEmpty)
+                    pw.Text(
+                      settings.companyName!.toUpperCase(),
+                      style: pw.TextStyle(
+                        font: rightBlockFontBold ?? fontMontserratBold,
+                        fontSize: settings.coverCompanyInfoFontSize,
+                        fontWeight: pw.FontWeight.bold,
+                        color: PdfColor.fromInt(
+                            settings.coverCompanyInfoColorValue),
+                      ),
+                      maxLines: 2,
+                    ),
+                  if (settings.companyDocument != null &&
+                      settings.companyDocument!.isNotEmpty) ...[
+                    pw.SizedBox(height: 2),
+                    pw.Text(
+                      'CNPJ: ${settings.companyDocument}',
+                      style: pw.TextStyle(
+                        font: fontMontserratSemiBold,
+                        fontSize: settings.coverCompanyInfoFontSize * 0.88,
+                        color: PdfColor.fromInt(
+                            settings.coverCompanyInfoSecondaryColorValue),
+                      ),
+                      maxLines: 1,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -3080,10 +3206,10 @@ class SolarProposalPdfService {
     if (settings.coverShowFooter) {
       bottomFooter = _buildPdfCoverFooter(
         styleId: settings.coverFooterStyle,
-        text1: settings.coverFooterText1.trim(),
-        text2: settings.coverFooterText2.trim(),
-        text3: settings.coverFooterText3.trim(),
-        text4: settings.coverFooterText4.trim(),
+        text1: _sanitizePdfText(settings.coverFooterText1.trim()),
+        text2: _sanitizePdfText(settings.coverFooterText2.trim()),
+        text3: _sanitizePdfText(settings.coverFooterText3.trim()),
+        text4: _sanitizePdfText(settings.coverFooterText4.trim()),
         accentColor: primaryColor,
         fontBold: fontBold,
         fontSemiBold: fontSemiBold,
@@ -3418,7 +3544,7 @@ class SolarProposalPdfService {
                             mainAxisAlignment: pw.MainAxisAlignment.center,
                             children: [
                               pw.Text(
-                                '📐 Estudo Geométrico Computadorizado',
+                                'Estudo Geométrico Computadorizado',
                                 style: pw.TextStyle(
                                     fontSize: 12,
                                     fontWeight: pw.FontWeight.bold,
@@ -3655,7 +3781,7 @@ class SolarProposalPdfService {
                   ),
                   pw.SizedBox(width: 12),
                   pw.Text(
-                    'Altitude Solar: ${photo.sunElevation?.toStringAsFixed(1) ?? '--'}°  •  Azimute: ${photo.sunAzimuth?.toStringAsFixed(1) ?? '--'}°',
+                    'Altitude Solar: ${photo.sunElevation?.toStringAsFixed(1) ?? '--'}°  |  Azimute: ${photo.sunAzimuth?.toStringAsFixed(1) ?? '--'}°',
                     style: pw.TextStyle(
                         fontSize: 8.0,
                         color: textDark,
@@ -4406,9 +4532,10 @@ class SolarProposalPdfService {
     final hasKwInModel =
         RegExp(r'\b\d+(?:[\.,]\d+)?\s*kwp?\b', caseSensitive: false)
             .hasMatch(inverterModel);
+    final safeInverterModel = _sanitizePdfText(inverterModel);
     final inverterDisplay = hasKwInModel
-        ? inverterModel
-        : '$inverterModel • ${inverterKw.toStringAsFixed(0)} kW';
+        ? safeInverterModel
+        : '$safeInverterModel | ${inverterKw.toStringAsFixed(0)} kW';
 
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,

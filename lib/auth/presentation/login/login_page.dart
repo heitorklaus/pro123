@@ -12,6 +12,7 @@ import '../../../settings/data/services/company_service.dart';
 import '../../../settings/data/services/settings_service.dart';
 import '../../../settings/data/services/system_settings_service.dart';
 import '../../../settings/domain/models/global_system_config.dart';
+import '../../../subscription/data/services/subscription_service.dart';
 import '../../data/repositories/auth_repository.dart';
 import 'login_store.dart';
 import '../widgets/holographic_crm_showcase.dart';
@@ -176,6 +177,16 @@ class _LoginPageState extends State<LoginPage>
   // ─────────────────────────────────────────────────────────────────────────
   // ESQUECI MINHA SENHA
   // ─────────────────────────────────────────────────────────────────────────
+  Future<void> _submitLogin() async {
+    if (controller.isLoading) return;
+    controller.setEmail(_emailCtrl.text);
+    controller.setPassword(_passwordCtrl.text);
+    final success = await controller.login();
+    if (success && mounted) {
+      Modular.to.navigate('/dashboard/');
+    }
+  }
+
   void _handleForgotPassword() {
     final resetEmailCtrl = TextEditingController(text: _emailCtrl.text.trim());
     showDialog(
@@ -903,6 +914,14 @@ class _LoginPageState extends State<LoginPage>
             controller: _emailCtrl,
             onChanged: controller.setEmail,
             keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            onFieldSubmitted: (_) {
+              if (_passwordCtrl.text.trim().isNotEmpty) {
+                _submitLogin();
+              } else {
+                FocusScope.of(context).nextFocus();
+              }
+            },
             style: GoogleFonts.inter(
                 color: const Color(0xFF0F172A), fontSize: 13.5),
             decoration: InputDecoration(
@@ -947,6 +966,8 @@ class _LoginPageState extends State<LoginPage>
               controller: _passwordCtrl,
               onChanged: controller.setPassword,
               obscureText: controller.obscurePassword,
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) => _submitLogin(),
               style: GoogleFonts.inter(
                   color: const Color(0xFF0F172A), fontSize: 13.5),
               decoration: InputDecoration(
@@ -1171,24 +1192,87 @@ class _LoginPageState extends State<LoginPage>
                   ),
                 );
               }
-              return Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'Ainda não tem uma conta? ',
-                    style: GoogleFonts.inter(
-                      fontSize: 12.5,
-                      color: const Color(0xFF64748B),
-                    ),
+                  Row(
+                    children: [
+                      const Expanded(child: Divider(color: Color(0xFFE2E8F0))),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          'Ainda não tem uma conta?',
+                          style: GoogleFonts.inter(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF64748B),
+                          ),
+                        ),
+                      ),
+                      const Expanded(child: Divider(color: Color(0xFFE2E8F0))),
+                    ],
                   ),
-                  GestureDetector(
-                    onTap: () => Modular.to.navigate('/auth/register'),
-                    child: Text(
-                      'Criar conta grátis',
-                      style: GoogleFonts.inter(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF00A3FF),
+                  const SizedBox(height: 12),
+                  Container(
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF4F46E5), Color(0xFF0EA5E9)],
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF4F46E5).withValues(alpha: 0.28),
+                          blurRadius: 14,
+                          offset: const Offset(0, 5),
+                        ),
+                      ],
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () => Modular.to.navigate('/auth/register'),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 12),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.rocket_launch_rounded,
+                                color: Colors.white,
+                                size: 17,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'CRIAR CONTA GRÁTIS',
+                                style: GoogleFonts.outfit(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF10B981),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  '30 DIAS',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),

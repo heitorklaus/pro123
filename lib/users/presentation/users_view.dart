@@ -135,6 +135,11 @@ class _TableViewState extends State<_TableView> {
       return;
     }
 
+    if (PlanCostPolicy.isUnlimitedTier(user.aiPlanTier)) {
+      widget.onAddNewUser();
+      return;
+    }
+
     final cid = user.effectiveCompanyId;
     final maxSellers = await SystemSettingsService.getCompanyMaxSellers(cid);
     final sellersCount = currentUsers.where((u) => !u.isAdmin && !u.isSuperAdmin).length;
@@ -670,6 +675,33 @@ class _PlanCostConsumptionBadge extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
+    if (PlanCostPolicy.isUnlimitedTier(user.aiPlanTier)) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: const Color(0xFFECFDF5),
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(color: const Color(0xFF10B981)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.all_inclusive_rounded,
+                size: 13, color: Color(0xFF047857)),
+            const SizedBox(width: 5),
+            Text(
+              'Cota Livre (Sem Limite)',
+              style: GoogleFonts.inter(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF047857),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     final cid = user.effectiveCompanyId;
     final monthKey = DateFormat('yyyy-MM').format(DateTime.now());
     final planPrice = PlanCostPolicy.planPriceBrl(user.aiPlanTier);
@@ -765,6 +797,8 @@ class _AiPlanTierDropdown extends StatelessWidget {
 
   Color _colorFor(String tier) {
     switch (tier.toLowerCase()) {
+      case 'unlimited':
+        return const Color(0xFF10B981);
       case 'diamond':
         return const Color(0xFF06B6D4);
       case 'gold':
@@ -776,8 +810,18 @@ class _AiPlanTierDropdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final canGrantUnlimited =
+        (FirebaseAuth.instance.currentUser?.email ?? '').toLowerCase().trim() ==
+            'heitorklaus@hotmail.com';
+    final allowedTiers = [
+      'premium',
+      'gold',
+      'diamond',
+      if (canGrantUnlimited || user.aiPlanTier.toLowerCase() == 'unlimited')
+        'unlimited',
+    ];
     final currentTier =
-        ['premium', 'gold', 'diamond'].contains(user.aiPlanTier.toLowerCase())
+        allowedTiers.contains(user.aiPlanTier.toLowerCase())
             ? user.aiPlanTier.toLowerCase()
             : 'premium';
     final color = _colorFor(currentTier);
@@ -799,13 +843,19 @@ class _AiPlanTierDropdown extends StatelessWidget {
           fontWeight: FontWeight.w800,
           color: color,
         ),
-        items: const [
-          DropdownMenuItem(value: 'premium', child: Text('PREMIUM')),
-          DropdownMenuItem(value: 'gold', child: Text('GOLD')),
-          DropdownMenuItem(value: 'diamond', child: Text('DIAMOND')),
+        items: [
+          const DropdownMenuItem(value: 'premium', child: Text('PREMIUM')),
+          const DropdownMenuItem(value: 'gold', child: Text('GOLD')),
+          const DropdownMenuItem(value: 'diamond', child: Text('DIAMOND')),
+          if (canGrantUnlimited || currentTier == 'unlimited')
+            const DropdownMenuItem(
+              value: 'unlimited',
+              child: Text('♾️ LIVRE'),
+            ),
         ],
         onChanged: (val) async {
           if (val == null || val == currentTier) return;
+          if (val == 'unlimited' && !canGrantUnlimited) return;
           await FirebaseFirestore.instance
               .collection('users')
               .doc(user.uid)

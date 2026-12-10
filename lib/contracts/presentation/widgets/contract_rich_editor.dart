@@ -47,7 +47,7 @@ class ContractRichEditor extends StatefulWidget {
 }
 
 class _ContractRichEditorState extends State<ContractRichEditor> {
-  late final TextEditingController _contentCtrl;
+  late final _WordRichTextController _contentCtrl;
   late final TextEditingController _titleCtrl;
   late final TextEditingController _contractNumberCtrl;
 
@@ -58,6 +58,8 @@ class _ContractRichEditorState extends State<ContractRichEditor> {
   bool _isGeneratingPdf = false;
   bool _isSavingTemplate = false;
   double _zoomLevel = 1.0; // 80%, 100%, 120%
+  int _selectedFontSize = 13;
+  bool _showRawMarkup = false;
 
   @override
   void initState() {
@@ -85,7 +87,12 @@ class _ContractRichEditorState extends State<ContractRichEditor> {
       initialTitle = 'Contrato de Prestação de Serviços - ${widget.client?.name ?? widget.proposal!.clientName}';
     }
 
-    _contentCtrl = TextEditingController(text: initialContent);
+    _contentCtrl = _WordRichTextController(
+      text: initialContent,
+      zoomLevel: _zoomLevel,
+      isDark: _canvasTheme == ContractCanvasTheme.dark,
+      showRawMarkup: _showRawMarkup,
+    );
     _titleCtrl = TextEditingController(text: initialTitle);
     _contractNumberCtrl = TextEditingController(text: initialNumber);
 
@@ -158,17 +165,58 @@ class _ContractRichEditorState extends State<ContractRichEditor> {
     );
   }
 
-  /// Aplica formatação de estilo (Negrito, Itálico, etc.) na seleção ou insere sintaxe
+  /// Aplica formatação de estilo (Negrito, Itálico, Sublinhado) na seleção
+  /// linha por linha, preservando prefixos (#, <align:...>) fora das tags.
   void _applyFormat(String prefix, String suffix) {
     final text = _contentCtrl.text;
     final selection = _contentCtrl.selection;
     if (selection.start < 0 || selection.end < 0 || selection.start == selection.end) {
-      _insertTextAtCursor('$prefix$suffix');
+      final start = selection.start >= 0 ? selection.start : text.length;
+      const placeholder = 'texto';
+      final inserted = '$prefix$placeholder$suffix';
+      final newText = text.replaceRange(start, start, inserted);
+      _contentCtrl.value = TextEditingValue(
+        text: newText,
+        selection: TextSelection(
+          baseOffset: start + prefix.length,
+          extentOffset: start + prefix.length + placeholder.length,
+        ),
+      );
       return;
     }
 
     final selectedText = text.substring(selection.start, selection.end);
-    final formatted = '$prefix$selectedText$suffix';
+    final lines = selectedText.split('\n');
+    final formattedLines = lines.map((seg) {
+      if (seg.trim().isEmpty) return seg;
+      final leadingMatch = RegExp(
+        r'^((?:<align:(?:left|center|right|justify)>)?\s*(?:#{1,3}\s+)?)',
+      ).firstMatch(seg);
+      final leadingPrefix = leadingMatch?.group(1) ?? '';
+      final trailingMatch = RegExp(r'(</align>\s*)$').firstMatch(seg);
+      final trailingSuffix = trailingMatch?.group(1) ?? '';
+
+      final coreEnd = seg.length - trailingSuffix.length;
+      final coreText = coreEnd >= leadingPrefix.length
+          ? seg.substring(leadingPrefix.length, coreEnd)
+          : seg;
+      if (coreText.isEmpty) return seg;
+
+      String formattedCore;
+      if (coreText.startsWith(prefix) &&
+          coreText.endsWith(suffix) &&
+          coreText.length >= prefix.length + suffix.length) {
+        formattedCore = coreText.substring(
+          prefix.length,
+          coreText.length - suffix.length,
+        );
+      } else {
+        formattedCore = '$prefix$coreText$suffix';
+      }
+      return '$leadingPrefix$formattedCore$trailingSuffix';
+    }).toList();
+
+    final formatted = formattedLines.join('\n');
     final newText = text.replaceRange(selection.start, selection.end, formatted);
 
     _contentCtrl.value = TextEditingValue(
@@ -180,9 +228,112 @@ class _ContractRichEditorState extends State<ContractRichEditor> {
     );
   }
 
-  /// Insere Título (H1, H2, H3) ou Parágrafo
+  /// Aplica tamanho de fonte (<size:XX>...</size>) linha por linha na seleção,
+  /// mantendo <align:...> e # sempre por fora para nunca vazar marcações.
+  void _applyFontSize(int size) {
+    setState(() => _selectedFontSize = size);
+    final text = _contentCtrl.text;
+    final selection = _contentCtrl.selection;
+    final prefix = '<size:$size>';
+    const suffix = '</size>';
+
+    if (selection.start < 0 || selection.end < 0 || selection.start == selection.end) {
+      final start = selection.start >= 0 ? selection.start : text.length;
+      const placeholder = 'texto';
+      final inserted = '$prefix$placeholder$suffix';
+      final newText = text.replaceRange(start, start, inserted);
+      _contentCtrl.value = TextEditingValue(
+        text: newText,
+        selection: TextSelection(
+          baseOffset: start + prefix.length,
+          extentOffset: start + prefix.length + placeholder.length,
+        ),
+      );
+      return;
+    }
+
+    final selectedText = text.substring(selection.start, selection.end);
+    final lines = selectedText.split('\n');
+    final formattedLines = lines.map((seg) {
+      if (seg.trim().isEmpty) return seg;
+      final leadingMatch = RegExp(
+        r'^((?:<align:(?:left|center|right|justify)>)?\s*(?:#{1,3}\s+)?)',
+      ).firstMatch(seg);
+      final leadingPrefix = leadingMatch?.group(1) ?? '';
+      final trailingMatch = RegExp(r'(</align>\s*)$').firstMatch(seg);
+      final trailingSuffix = trailingMatch?.group(1) ?? '';
+
+      final coreEnd = seg.length - trailingSuffix.length;
+      final coreRaw = coreEnd >= leadingPrefix.length
+          ? seg.substring(leadingPrefix.length, coreEnd)
+          : seg;
+      final coreClean = coreRaw.replaceAll(RegExp(r'</?size(?::\d+)?>'), '');
+      if (coreClean.trim().isEmpty) return seg;
+      return '$leadingPrefix$prefix$coreClean$suffix$trailingSuffix';
+    }).toList();
+
+    final formatted = formattedLines.join('\n');
+    final newText = text.replaceRange(selection.start, selection.end, formatted);
+    _contentCtrl.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection(
+        baseOffset: selection.start,
+        extentOffset: selection.start + formatted.length,
+      ),
+    );
+  }
+
+  /// Aplica alinhamento (left, center, right, justify) nas linhas da seleção atual
+  void _applyAlignment(String align) {
+    final text = _contentCtrl.text;
+    final sel = _contentCtrl.selection;
+    final startIdx = sel.start >= 0 ? sel.start : text.length;
+    final endIdx = sel.end >= 0 ? sel.end : text.length;
+
+    final blockStart =
+        text.lastIndexOf('\n', startIdx > 0 ? startIdx - 1 : 0) + 1;
+    final nextNl = text.indexOf('\n', endIdx);
+    final blockEnd = nextNl == -1 ? text.length : nextNl;
+
+    final selectedBlock = text.substring(blockStart, blockEnd);
+    final updatedBlock = selectedBlock.split('\n').map((line) {
+      final clean = line
+          .replaceAll(RegExp(r'<align:(?:left|center|right|justify)>'), '')
+          .replaceAll('</align>', '');
+      if (clean.trim().isEmpty) return clean;
+      if (align == 'justify') return clean;
+      return '<align:$align>$clean</align>';
+    }).join('\n');
+
+    final newText = text.replaceRange(blockStart, blockEnd, updatedBlock);
+    _contentCtrl.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection(
+        baseOffset: blockStart,
+        extentOffset: blockStart + updatedBlock.length,
+      ),
+    );
+  }
+
+  /// Aplica Título (H1, H2, H3) na linha atual
   void _applyHeading(String prefix) {
-    _insertTextAtCursor('\n$prefix ');
+    final text = _contentCtrl.text;
+    final sel = _contentCtrl.selection;
+    if (sel.start < 0) {
+      _insertTextAtCursor('\n$prefix ');
+      return;
+    }
+    final lineStart = text.lastIndexOf('\n', sel.start > 0 ? sel.start - 1 : 0) + 1;
+    final nextNewline = text.indexOf('\n', sel.start);
+    final lineEnd = nextNewline == -1 ? text.length : nextNewline;
+    final currentLine = text.substring(lineStart, lineEnd);
+    final cleanedLine = currentLine.replaceFirst(RegExp(r'^#{1,3}\s+'), '');
+    final updatedLine = '$prefix $cleanedLine';
+    final newText = text.replaceRange(lineStart, lineEnd, updatedLine);
+    _contentCtrl.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(offset: lineStart + updatedLine.length),
+    );
   }
 
   /// Salva as alterações feitas no texto atual como o NOVO MODELO PADRÃO DA EMPRESA
@@ -641,26 +792,152 @@ class _ContractRichEditorState extends State<ContractRichEditor> {
                   ),
                   _ToolbarButton(
                     icon: Icons.horizontal_rule_rounded,
-                    tooltip: 'Linha Divisória (---)',
+                    tooltip: 'Linha Divisória',
                     onTap: () => _insertTextAtCursor('\n---\n'),
                   ),
-                  const VerticalDivider(color: Color(0xFF334155), width: 24, thickness: 1),
+                  const VerticalDivider(color: Color(0xFF334155), width: 18, thickness: 1),
+                  _ToolbarButton(
+                    icon: Icons.format_align_left_rounded,
+                    tooltip: 'Alinhar à Esquerda',
+                    onTap: () => _applyAlignment('left'),
+                  ),
+                  _ToolbarButton(
+                    icon: Icons.format_align_center_rounded,
+                    tooltip: 'Centralizar Texto',
+                    onTap: () => _applyAlignment('center'),
+                  ),
+                  _ToolbarButton(
+                    icon: Icons.format_align_right_rounded,
+                    tooltip: 'Alinhar à Direita',
+                    onTap: () => _applyAlignment('right'),
+                  ),
+                  _ToolbarButton(
+                    icon: Icons.format_align_justify_rounded,
+                    tooltip: 'Justificar Texto',
+                    onTap: () => _applyAlignment('justify'),
+                  ),
+                  const VerticalDivider(color: Color(0xFF334155), width: 18, thickness: 1),
 
                   // Títulos e Cabeçalhos
                   _ToolbarTextButton(
                     label: 'Título 1',
-                    tooltip: 'Título Principal (#)',
+                    tooltip: 'Título Principal',
                     onTap: () => _applyHeading('#'),
                   ),
                   _ToolbarTextButton(
                     label: 'Título 2',
-                    tooltip: 'Seção do Contrato (##)',
+                    tooltip: 'Seção do Contrato',
                     onTap: () => _applyHeading('##'),
                   ),
                   _ToolbarTextButton(
                     label: 'Cláusula (H3)',
-                    tooltip: 'Cláusula / Item (###)',
+                    tooltip: 'Cláusula / Item',
                     onTap: () => _applyHeading('###'),
+                  ),
+                  const SizedBox(width: 4),
+                  // Seletor de Tamanho da Fonte (estilo Word)
+                  PopupMenuButton<int>(
+                    tooltip: 'Tamanho da Fonte (aplicar na seleção)',
+                    color: const Color(0xFF1E293B),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: const BorderSide(color: Color(0xFF334155)),
+                    ),
+                    onSelected: _applyFontSize,
+                    itemBuilder: (_) => [10, 11, 12, 13, 14, 16, 18, 20, 24, 28]
+                        .map(
+                          (sz) => PopupMenuItem<int>(
+                            value: sz,
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 28,
+                                  child: Text(
+                                    '$sz',
+                                    style: GoogleFonts.inter(
+                                      color: sz == _selectedFontSize
+                                          ? const Color(0xFF38BDF8)
+                                          : Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  'pt',
+                                  style: GoogleFonts.inter(
+                                    color: const Color(0xFF94A3B8),
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E293B),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: const Color(0xFF334155)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.format_size_rounded,
+                              size: 14, color: Color(0xFF38BDF8)),
+                          const SizedBox(width: 4),
+                          Text(
+                            '$_selectedFontSize pt',
+                            style: GoogleFonts.inter(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const Icon(Icons.arrow_drop_down_rounded,
+                              size: 16, color: Color(0xFF94A3B8)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Tooltip(
+                    message: _showRawMarkup
+                        ? 'Ocultar marcações (#, *, <>) — Modo Word'
+                        : 'Mostrar marcações ocultas (#, *, <>)',
+                    child: InkWell(
+                      onTap: () =>
+                          setState(() => _showRawMarkup = !_showRawMarkup),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: _showRawMarkup
+                              ? const Color(0xFF6366F1).withValues(alpha: 0.25)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: _showRawMarkup
+                                ? const Color(0xFF818CF8)
+                                : const Color(0xFF334155),
+                          ),
+                        ),
+                        child: Text(
+                          '</>',
+                          style: GoogleFonts.inter(
+                            color: _showRawMarkup
+                                ? const Color(0xFFA5B4FC)
+                                : const Color(0xFF94A3B8),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                   const VerticalDivider(color: Color(0xFF334155), width: 24, thickness: 1),
 
@@ -999,29 +1276,39 @@ class _ContractRichEditorState extends State<ContractRichEditor> {
             Divider(color: dividerColor, thickness: 0.8, height: 18 * _zoomLevel),
             SizedBox(height: 12 * _zoomLevel),
 
-            // Campo de Texto Editável em Tempo Real com Fonte Arial e Contraste Adaptativo
-            TextField(
-              controller: _contentCtrl,
-              maxLines: null,
-              style: TextStyle(
-                fontFamily: 'Arial',
-                fontSize: 13.0 * _zoomLevel,
-                color: textColor,
-                fontWeight: FontWeight.w400,
-                height: 1.65,
-                letterSpacing: 0.15,
-              ),
-              cursorColor: cursorColor,
-              cursorWidth: 2.2,
-              decoration: InputDecoration(
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-                hintStyle: TextStyle(
-                  color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                  fontFamily: 'Arial',
-                ),
-              ),
+            // Campo de Texto Editável em Tempo Real estilo Word (sem marcações visíveis)
+            LayoutBuilder(
+              builder: (_, constraints) {
+                _contentCtrl.zoomLevel = _zoomLevel;
+                _contentCtrl.isDark = isDark;
+                _contentCtrl.showRawMarkup = _showRawMarkup;
+                _contentCtrl.contentWidth = constraints.maxWidth.isFinite
+                    ? constraints.maxWidth
+                    : (694.0 * _zoomLevel);
+                return TextField(
+                  controller: _contentCtrl,
+                  maxLines: null,
+                  style: TextStyle(
+                    fontFamily: 'Arial',
+                    fontSize: 13.0 * _zoomLevel,
+                    color: textColor,
+                    fontWeight: FontWeight.w400,
+                    height: 1.65,
+                    letterSpacing: 0.15,
+                  ),
+                  cursorColor: cursorColor,
+                  cursorWidth: 2.2,
+                  decoration: InputDecoration(
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.zero,
+                    hintStyle: TextStyle(
+                      color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+                      fontFamily: 'Arial',
+                    ),
+                  ),
+                );
+              },
             ),
 
             SizedBox(height: 36 * _zoomLevel),
@@ -1302,56 +1589,100 @@ class _ContractFormattedPage extends StatelessWidget {
     final dividerColor = isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
 
     for (int i = 0; i < lines.length; i++) {
-      final line = lines[i].trim();
+      String line = lines[i].trim();
+      TextAlign? customAlign;
+      final alignMatch =
+          RegExp(r'^<align:(left|center|right|justify)>([\s\S]*)</align>$')
+              .firstMatch(line);
+      if (alignMatch != null) {
+        switch (alignMatch.group(1)) {
+          case 'left':
+            customAlign = TextAlign.left;
+            break;
+          case 'center':
+            customAlign = TextAlign.center;
+            break;
+          case 'right':
+            customAlign = TextAlign.right;
+            break;
+          case 'justify':
+            customAlign = TextAlign.justify;
+            break;
+        }
+        line = alignMatch.group(2)!.trim();
+      } else {
+        line = line
+            .replaceAll(RegExp(r'<align:(?:left|center|right|justify)>'), '')
+            .replaceAll('</align>', '')
+            .trim();
+      }
 
       if (line.isEmpty) {
         widgets.add(SizedBox(height: 6 * zoom));
       } else if (line.startsWith('# ')) {
+        final h1Style = TextStyle(
+          fontFamily: 'Arial',
+          fontSize: 15 * zoom,
+          fontWeight: FontWeight.bold,
+          color: h1Color,
+          decoration: TextDecoration.underline,
+          letterSpacing: 0.5,
+        );
         widgets.add(
           Padding(
             padding: EdgeInsets.only(top: 14 * zoom, bottom: 10 * zoom),
-            child: Center(
-              child: Text(
+            child: SizedBox(
+              width: double.infinity,
+              child: _buildRichSpan(
                 line.substring(2).trim(),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Arial',
-                  fontSize: 15 * zoom,
-                  fontWeight: FontWeight.bold,
-                  color: h1Color,
-                  decoration: TextDecoration.underline,
-                  letterSpacing: 0.5,
-                ),
+                zoom,
+                isDark,
+                overrideStyle: h1Style,
+                textAlign: customAlign ?? TextAlign.center,
               ),
             ),
           ),
         );
       } else if (line.startsWith('## ')) {
+        final h2Style = TextStyle(
+          fontFamily: 'Arial',
+          fontSize: 12.5 * zoom,
+          fontWeight: FontWeight.bold,
+          color: h2Color,
+        );
         widgets.add(
           Padding(
             padding: EdgeInsets.only(top: 12 * zoom, bottom: 8 * zoom),
-            child: Text(
-              line.substring(3).trim(),
-              style: TextStyle(
-                fontFamily: 'Arial',
-                fontSize: 12.5 * zoom,
-                fontWeight: FontWeight.bold,
-                color: h2Color,
+            child: SizedBox(
+              width: double.infinity,
+              child: _buildRichSpan(
+                line.substring(3).trim(),
+                zoom,
+                isDark,
+                overrideStyle: h2Style,
+                textAlign: customAlign ?? TextAlign.left,
               ),
             ),
           ),
         );
       } else if (line.startsWith('### ')) {
+        final h3Style = TextStyle(
+          fontFamily: 'Arial',
+          fontSize: 11.5 * zoom,
+          fontWeight: FontWeight.bold,
+          color: h3Color,
+        );
         widgets.add(
           Padding(
             padding: EdgeInsets.only(top: 10 * zoom, bottom: 6 * zoom),
-            child: Text(
-              line.substring(4).trim(),
-              style: TextStyle(
-                fontFamily: 'Arial',
-                fontSize: 11.5 * zoom,
-                fontWeight: FontWeight.bold,
-                color: h3Color,
+            child: SizedBox(
+              width: double.infinity,
+              child: _buildRichSpan(
+                line.substring(4).trim(),
+                zoom,
+                isDark,
+                overrideStyle: h3Style,
+                textAlign: customAlign ?? TextAlign.left,
               ),
             ),
           ),
@@ -1371,7 +1702,14 @@ class _ContractFormattedPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('• ', style: TextStyle(fontFamily: 'Arial', fontSize: 11 * zoom, fontWeight: FontWeight.bold, color: h1Color)),
-                Expanded(child: _buildRichSpan(line.substring(2).trim(), zoom, isDark)),
+                Expanded(
+                  child: _buildRichSpan(
+                    line.substring(2).trim(),
+                    zoom,
+                    isDark,
+                    textAlign: customAlign ?? TextAlign.justify,
+                  ),
+                ),
               ],
             ),
           ),
@@ -1380,10 +1718,17 @@ class _ContractFormattedPage extends StatelessWidget {
         widgets.add(
           Padding(
             padding: EdgeInsets.only(top: 22 * zoom, bottom: 6 * zoom),
-            child: Container(
-              width: 260 * zoom,
-              height: 1.2,
-              color: h1Color,
+            child: Align(
+              alignment: customAlign == TextAlign.center
+                  ? Alignment.center
+                  : (customAlign == TextAlign.right
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft),
+              child: Container(
+                width: 260 * zoom,
+                height: 1.2,
+                color: h1Color,
+              ),
             ),
           ),
         );
@@ -1391,7 +1736,15 @@ class _ContractFormattedPage extends StatelessWidget {
         widgets.add(
           Padding(
             padding: EdgeInsets.only(bottom: 6 * zoom),
-            child: _buildRichSpan(line, zoom, isDark),
+            child: SizedBox(
+              width: double.infinity,
+              child: _buildRichSpan(
+                line,
+                zoom,
+                isDark,
+                textAlign: customAlign ?? TextAlign.justify,
+              ),
+            ),
           ),
         );
       }
@@ -1400,58 +1753,36 @@ class _ContractFormattedPage extends StatelessWidget {
     return widgets;
   }
 
-  Widget _buildRichSpan(String text, double zoom, bool isDark) {
-    final spans = <TextSpan>[];
-    final regex = RegExp(r'(\*\*.*?\*\*|\*.*?\*)');
-    int lastEnd = 0;
-
-    final defaultTextColor = isDark ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A);
-
-    for (final match in regex.allMatches(text)) {
-      if (match.start > lastEnd) {
-        spans.add(TextSpan(text: text.substring(lastEnd, match.start)));
-      }
-
-      final matchedText = match.group(0)!;
-      if (matchedText.startsWith('**') && matchedText.endsWith('**')) {
-        spans.add(
-          TextSpan(
-            text: matchedText.substring(2, matchedText.length - 2),
-            style: TextStyle(
-              fontFamily: 'Arial',
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : const Color(0xFF0F172A),
-            ),
-          ),
-        );
-      } else if (matchedText.startsWith('*') && matchedText.endsWith('*')) {
-        spans.add(
-          TextSpan(
-            text: matchedText.substring(1, matchedText.length - 1),
-            style: const TextStyle(
-              fontFamily: 'Arial',
-              fontStyle: FontStyle.italic,
-            ),
-          ),
-        );
-      }
-      lastEnd = match.end;
-    }
-
-    if (lastEnd < text.length) {
-      spans.add(TextSpan(text: text.substring(lastEnd)));
-    }
-
-    return RichText(
-      textAlign: TextAlign.justify,
-      text: TextSpan(
-        style: TextStyle(
+  Widget _buildRichSpan(
+    String text,
+    double zoom,
+    bool isDark, {
+    TextStyle? overrideStyle,
+    TextAlign textAlign = TextAlign.justify,
+  }) {
+    final defaultTextColor =
+        isDark ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A);
+    final baseStyle = overrideStyle ??
+        TextStyle(
           fontFamily: 'Arial',
           fontSize: 11.0 * zoom,
           color: defaultTextColor,
           height: 1.65,
           letterSpacing: 0.1,
-        ),
+        );
+
+    final spans = _parseRichInlineSpans(
+      text,
+      baseStyle: baseStyle,
+      boldColor: isDark ? Colors.white : const Color(0xFF0F172A),
+      sizeScale: zoom * (11.0 / 13.0),
+      hideMarkers: true,
+    );
+
+    return RichText(
+      textAlign: textAlign,
+      text: TextSpan(
+        style: baseStyle,
         children: spans.isEmpty ? [TextSpan(text: text)] : spans,
       ),
     );
@@ -1678,4 +2009,295 @@ class _ZoomButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Controller estilo Word: esconde visualmente as marcações (#, *, <u>, <size:XX>)
+/// preservando os índices reais dos caracteres para o cursor, seleção e salvamento.
+class _WordRichTextController extends TextEditingController {
+  double zoomLevel;
+  bool isDark;
+  bool showRawMarkup;
+  double contentWidth;
+
+  _WordRichTextController({
+    super.text,
+    this.zoomLevel = 1.0,
+    this.isDark = true,
+    this.showRawMarkup = false,
+    this.contentWidth = 694.0,
+  });
+
+  static const TextStyle _hiddenStyle = TextStyle(
+    fontSize: 0.01,
+    color: Colors.transparent,
+    letterSpacing: 0,
+    height: 1.0,
+  );
+
+  TextStyle _alignSpacerStyle(String openAlign, List<InlineSpan> lineSpans) {
+    if (openAlign != '<align:center>' && openAlign != '<align:right>') {
+      return _hiddenStyle;
+    }
+    final tp = TextPainter(
+      text: TextSpan(children: lineSpans),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: double.infinity);
+
+    final free = (contentWidth - tp.width - 4.0).clamp(0.0, contentWidth);
+    if (free <= 1.0) return _hiddenStyle;
+    final padPx = openAlign == '<align:center>' ? (free / 2.0) : free;
+    return TextStyle(
+      fontSize: 0.01,
+      color: Colors.transparent,
+      letterSpacing: padPx / openAlign.length,
+      height: 1.0,
+    );
+  }
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    final baseStyle = style ??
+        TextStyle(
+          fontFamily: 'Arial',
+          fontSize: 13.0 * zoomLevel,
+          color: isDark ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A),
+          height: 1.65,
+        );
+
+    if (showRawMarkup) {
+      return TextSpan(style: baseStyle, text: text);
+    }
+
+    final headingColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final h3Color = isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B);
+    final children = <InlineSpan>[];
+
+    double? activeMultiLineSize;
+    final lines = text.split('\n');
+    for (int li = 0; li < lines.length; li++) {
+      final line = lines[li];
+      final suffixNewline = li < lines.length - 1 ? '\n' : '';
+      final trimmed = line.trim();
+
+      if (trimmed == '---' || trimmed == '***') {
+        children.add(
+          TextSpan(
+            text: '$line$suffixNewline',
+            style: baseStyle.copyWith(
+              color: (isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1)),
+              decoration: TextDecoration.lineThrough,
+            ),
+          ),
+        );
+        continue;
+      }
+
+      // Trata <size:XX> ou </size> que eventualmente envolvam múltiplas linhas
+      String workLine = line;
+      String leadingOpenSize = '';
+      String trailingCloseSize = '';
+      final openSizeStart = RegExp(r'^<size:(\d+)>').firstMatch(workLine);
+      if (openSizeStart != null && !workLine.contains('</size>')) {
+        leadingOpenSize = openSizeStart.group(0)!;
+        activeMultiLineSize = double.tryParse(openSizeStart.group(1)!);
+        workLine = workLine.substring(leadingOpenSize.length);
+      }
+      if (workLine.endsWith('</size>') && !workLine.contains('<size:')) {
+        trailingCloseSize = '</size>';
+        workLine = workLine.substring(0, workLine.length - trailingCloseSize.length);
+      }
+
+      String openAlign = '';
+      String closeAlign = '';
+      final openAlignMatch =
+          RegExp(r'^<align:(?:left|center|right|justify)>').firstMatch(workLine);
+      if (openAlignMatch != null) {
+        openAlign = openAlignMatch.group(0)!;
+        workLine = workLine.substring(openAlign.length);
+      }
+      if (workLine.endsWith('</align>')) {
+        closeAlign = '</align>';
+        workLine = workLine.substring(0, workLine.length - closeAlign.length);
+      }
+
+      final lineBaseStyle = activeMultiLineSize != null
+          ? baseStyle.copyWith(fontSize: activeMultiLineSize * zoomLevel)
+          : baseStyle;
+
+      if (leadingOpenSize.isNotEmpty) {
+        children.add(TextSpan(text: leadingOpenSize, style: _hiddenStyle));
+      }
+
+      final headingMatch = RegExp(r'^(#{1,3})(\s+)').firstMatch(workLine);
+      if (headingMatch != null) {
+        final hashes = headingMatch.group(0)!;
+        final level = headingMatch.group(1)!.length;
+        final rest = workLine.substring(hashes.length);
+        final mult = level == 1 ? 1.45 : (level == 2 ? 1.25 : 1.12);
+        final hStyle = lineBaseStyle.copyWith(
+          fontSize: (lineBaseStyle.fontSize ?? 13.0) * mult,
+          fontWeight: FontWeight.bold,
+          color: level == 3 ? h3Color : headingColor,
+          height: 1.4,
+        );
+        final lineSpans = _parseRichInlineSpans(
+          rest,
+          baseStyle: hStyle,
+          boldColor: headingColor,
+          sizeScale: zoomLevel,
+          keepHiddenMarkersInText: true,
+        );
+        if (openAlign.isNotEmpty) {
+          children.add(
+            TextSpan(
+              text: openAlign,
+              style: _alignSpacerStyle(openAlign, lineSpans),
+            ),
+          );
+        }
+        children.add(TextSpan(text: hashes, style: _hiddenStyle));
+        children.addAll(lineSpans);
+        if (closeAlign.isNotEmpty) {
+          children.add(TextSpan(text: closeAlign, style: _hiddenStyle));
+        }
+        if (trailingCloseSize.isNotEmpty) {
+          children.add(TextSpan(text: trailingCloseSize, style: _hiddenStyle));
+          activeMultiLineSize = null;
+        }
+        if (suffixNewline.isNotEmpty) {
+          children.add(TextSpan(text: suffixNewline, style: hStyle));
+        }
+        continue;
+      }
+
+      final lineSpans = _parseRichInlineSpans(
+        workLine,
+        baseStyle: lineBaseStyle,
+        boldColor: headingColor,
+        sizeScale: zoomLevel,
+        keepHiddenMarkersInText: true,
+      );
+      if (openAlign.isNotEmpty) {
+        children.add(
+          TextSpan(
+            text: openAlign,
+            style: _alignSpacerStyle(openAlign, lineSpans),
+          ),
+        );
+      }
+      children.addAll(lineSpans);
+      if (closeAlign.isNotEmpty) {
+        children.add(TextSpan(text: closeAlign, style: _hiddenStyle));
+      }
+      if (trailingCloseSize.isNotEmpty) {
+        children.add(TextSpan(text: trailingCloseSize, style: _hiddenStyle));
+        activeMultiLineSize = null;
+      }
+      if (suffixNewline.isNotEmpty) {
+        children.add(TextSpan(text: suffixNewline, style: lineBaseStyle));
+      }
+    }
+
+    return TextSpan(style: baseStyle, children: children);
+  }
+}
+
+List<InlineSpan> _parseRichInlineSpans(
+  String input, {
+  required TextStyle baseStyle,
+  required Color boldColor,
+  required double sizeScale,
+  bool hideMarkers = false,
+  bool keepHiddenMarkersInText = false,
+}) {
+  const hiddenStyle = TextStyle(
+    fontSize: 0.01,
+    color: Colors.transparent,
+    letterSpacing: 0,
+    height: 1.0,
+  );
+
+  final tokenRegex = RegExp(
+    r'(<size:(\d+)>([\s\S]*?)</size>|<u>([\s\S]*?)</u>|\*\*([\s\S]*?)\*\*|\*([^\*\n]+?)\*)',
+  );
+
+  final spans = <InlineSpan>[];
+  int lastEnd = 0;
+
+  for (final m in tokenRegex.allMatches(input)) {
+    if (m.start > lastEnd) {
+      spans.add(TextSpan(text: input.substring(lastEnd, m.start), style: baseStyle));
+    }
+
+    final full = m.group(0)!;
+    String openTag = '';
+    String closeTag = '';
+    String inner = '';
+    TextStyle nextStyle = baseStyle;
+
+    if (m.group(2) != null && m.group(3) != null) {
+      final sz = double.tryParse(m.group(2)!) ?? 13.0;
+      openTag = '<size:${m.group(2)!}>';
+      closeTag = '</size>';
+      inner = m.group(3)!;
+      nextStyle = baseStyle.copyWith(fontSize: sz * sizeScale);
+    } else if (m.group(4) != null) {
+      openTag = '<u>';
+      closeTag = '</u>';
+      inner = m.group(4)!;
+      nextStyle = baseStyle.copyWith(decoration: TextDecoration.underline);
+    } else if (m.group(5) != null) {
+      openTag = '**';
+      closeTag = '**';
+      inner = m.group(5)!;
+      nextStyle = baseStyle.copyWith(
+        fontWeight: FontWeight.bold,
+        color: boldColor,
+      );
+    } else if (m.group(6) != null) {
+      openTag = '*';
+      closeTag = '*';
+      inner = m.group(6)!;
+      nextStyle = baseStyle.copyWith(fontStyle: FontStyle.italic);
+    } else {
+      spans.add(TextSpan(text: full, style: baseStyle));
+      lastEnd = m.end;
+      continue;
+    }
+
+    if (keepHiddenMarkersInText) {
+      spans.add(TextSpan(text: openTag, style: hiddenStyle));
+    } else if (!hideMarkers) {
+      spans.add(TextSpan(text: openTag, style: baseStyle));
+    }
+
+    spans.addAll(
+      _parseRichInlineSpans(
+        inner,
+        baseStyle: nextStyle,
+        boldColor: boldColor,
+        sizeScale: sizeScale,
+        hideMarkers: hideMarkers,
+        keepHiddenMarkersInText: keepHiddenMarkersInText,
+      ),
+    );
+
+    if (keepHiddenMarkersInText) {
+      spans.add(TextSpan(text: closeTag, style: hiddenStyle));
+    } else if (!hideMarkers) {
+      spans.add(TextSpan(text: closeTag, style: baseStyle));
+    }
+
+    lastEnd = m.end;
+  }
+
+  if (lastEnd < input.length) {
+    spans.add(TextSpan(text: input.substring(lastEnd), style: baseStyle));
+  }
+
+  return spans;
 }

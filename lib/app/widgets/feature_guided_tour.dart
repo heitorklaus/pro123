@@ -68,6 +68,16 @@ class FeatureTourHelpButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: FeatureTourSupportRegistry.tourEnabledNotifier,
+      builder: (context, enabled, _) {
+        if (!enabled) return const SizedBox.shrink();
+        return _buildHelpButton(context);
+      },
+    );
+  }
+
+  Widget _buildHelpButton(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isMobile = MediaQuery.of(context).size.width < 768;
 
@@ -115,11 +125,20 @@ class FeatureTourHelpButton extends StatelessWidget {
   }
 }
 
+/// Registro global opcional para abrir o Chat com Suporte direto de qualquer Dicas da Tela
+/// e controlar globalmente (via Cotas & Custos IA) se o Tour está ligado ou desligado.
+class FeatureTourSupportRegistry {
+  static VoidCallback? openSupportChat;
+  static final ValueNotifier<bool> tourEnabledNotifier =
+      ValueNotifier<bool>(true);
+}
+
 /// Banner animado e interativo de Tour Educativo (balão de dicas passo a passo)
 class FeatureGuidedTourBanner extends StatefulWidget {
   final String tourKey;
   final List<TourStep> steps;
   final VoidCallback? onDismissed;
+  final VoidCallback? onSupportChatTap;
   final bool autoCheckCompletion;
 
   const FeatureGuidedTourBanner({
@@ -127,6 +146,7 @@ class FeatureGuidedTourBanner extends StatefulWidget {
     required this.tourKey,
     required this.steps,
     this.onDismissed,
+    this.onSupportChatTap,
     this.autoCheckCompletion = true,
   });
 
@@ -159,6 +179,20 @@ class FeatureGuidedTourBannerState extends State<FeatureGuidedTourBanner>
       _checkIfShouldShow();
     } else {
       _show();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant FeatureGuidedTourBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tourKey != widget.tourKey) {
+      _currentStep = 0;
+      _isVisible = false;
+      if (widget.autoCheckCompletion) {
+        _checkIfShouldShow();
+      } else {
+        _show();
+      }
     }
   }
 
@@ -213,9 +247,18 @@ class FeatureGuidedTourBannerState extends State<FeatureGuidedTourBanner>
 
   @override
   Widget build(BuildContext context) {
-    if (!_isVisible || widget.steps.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: FeatureTourSupportRegistry.tourEnabledNotifier,
+      builder: (context, tourEnabled, _) {
+        if (!tourEnabled || !_isVisible || widget.steps.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        return _buildBannerContent(context);
+      },
+    );
+  }
+
+  Widget _buildBannerContent(BuildContext context) {
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isMobile = MediaQuery.of(context).size.width < 768;
@@ -408,24 +451,77 @@ class FeatureGuidedTourBannerState extends State<FeatureGuidedTourBanner>
                       ),
                       const SizedBox(height: 18),
 
-                      // Rodapé com Botões de Navegação (Pular, Anterior, Próximo)
-                      Row(
+                      // Rodapé com Botões de Navegação (Pular, Chat Suporte, Anterior, Próximo)
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
-                          TextButton(
-                            onPressed: () => _dismiss(markCompleted: true),
-                            style: TextButton.styleFrom(
-                              foregroundColor: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            ),
-                            child: Text(
-                              'Pular Tour',
-                              style: GoogleFonts.inter(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextButton(
+                                onPressed: () => _dismiss(markCompleted: true),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: isDark
+                                      ? const Color(0xFF94A3B8)
+                                      : const Color(0xFF64748B),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 6),
+                                ),
+                                child: Text(
+                                  'Pular Tour',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
                               ),
-                            ),
+                              if ((widget.onSupportChatTap ??
+                                      FeatureTourSupportRegistry
+                                          .openSupportChat) !=
+                                  null) ...[
+                                const SizedBox(width: 6),
+                                Tooltip(
+                                  message:
+                                      'Não achou a resposta? Fale rápido com o Suporte',
+                                  child: OutlinedButton.icon(
+                                    onPressed: widget.onSupportChatTap ??
+                                        FeatureTourSupportRegistry
+                                            .openSupportChat,
+                                    icon: const Icon(
+                                      Icons.support_agent_rounded,
+                                      size: 15,
+                                      color: Color(0xFF38BDF8),
+                                    ),
+                                    label: Text(
+                                      'Chat com Suporte',
+                                      style: GoogleFonts.inter(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: const Color(0xFF38BDF8),
+                                      ),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      side: BorderSide(
+                                        color: const Color(0xFF38BDF8)
+                                            .withValues(alpha: 0.55),
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 6),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                          const Spacer(),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
 
                           // Botão Anterior
                           if (_currentStep > 0) ...[
@@ -478,6 +574,8 @@ class FeatureGuidedTourBannerState extends State<FeatureGuidedTourBanner>
                               ),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                             ),
+                          ),
+                            ],
                           ),
                         ],
                       ),

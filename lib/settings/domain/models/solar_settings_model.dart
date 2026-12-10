@@ -535,6 +535,15 @@ class SolarSettingsModel {
   final String coverClientInfoSecondaryColor; // default: '#475569'
   final bool coverShowClientInfo; // default: true
 
+  // Bloco de Informações da Empresa (Nome Fantasia & CNPJ - Arrastável, Redimensionável e com Cores)
+  final double coverCompanyInfoPositionX; // default: 0.58
+  final double coverCompanyInfoPositionY; // default: 0.90
+  final double coverCompanyInfoWidth; // default: 240.0
+  final double coverCompanyInfoFontSize; // default: 9.0
+  final String coverCompanyInfoColor; // default: '#0F172A'
+  final String coverCompanyInfoSecondaryColor; // default: '#475569'
+  final bool coverShowCompanyInfo; // default: true
+
   // ── Cabeçalho e Rodapé Customizáveis (10 Estilos) ─────────────
   final int coverHeaderStyle; // 0 = Desativado, 1 a 10 = Estilos
   final bool coverShowHeader;
@@ -729,6 +738,8 @@ class SolarSettingsModel {
   int get coverFooterColorValue => _hexToColor(coverFooterColor, fallback: 0xFF64748B);
   int get coverClientInfoColorValue => _hexToColor(coverClientInfoColor, fallback: 0xFF0F172A);
   int get coverClientInfoSecondaryColorValue => _hexToColor(coverClientInfoSecondaryColor, fallback: 0xFF475569);
+  int get coverCompanyInfoColorValue => _hexToColor(coverCompanyInfoColor, fallback: 0xFF0F172A);
+  int get coverCompanyInfoSecondaryColorValue => _hexToColor(coverCompanyInfoSecondaryColor, fallback: 0xFF475569);
 
   static int _hexToColor(String hexStr, {required int fallback}) {
     final hex = hexStr.replaceAll('#', '').trim();
@@ -912,6 +923,13 @@ class SolarSettingsModel {
     this.coverClientInfoColor = '#0F172A',
     this.coverClientInfoSecondaryColor = '#D97706',
     this.coverShowClientInfo = true,
+    this.coverCompanyInfoPositionX = 0.58,
+    this.coverCompanyInfoPositionY = 0.90,
+    this.coverCompanyInfoWidth = 240.0,
+    this.coverCompanyInfoFontSize = 9.0,
+    this.coverCompanyInfoColor = '#0F172A',
+    this.coverCompanyInfoSecondaryColor = '#475569',
+    this.coverShowCompanyInfo = true,
     this.coverHeaderStyle = 9,
     this.coverShowHeader = true,
     this.coverHeaderText1 = 'PROPOSTA COMERCIAL',
@@ -1125,6 +1143,13 @@ class SolarSettingsModel {
     String? coverClientInfoColor,
     String? coverClientInfoSecondaryColor,
     bool? coverShowClientInfo,
+    double? coverCompanyInfoPositionX,
+    double? coverCompanyInfoPositionY,
+    double? coverCompanyInfoWidth,
+    double? coverCompanyInfoFontSize,
+    String? coverCompanyInfoColor,
+    String? coverCompanyInfoSecondaryColor,
+    bool? coverShowCompanyInfo,
     int? coverHeaderStyle,
     bool? coverShowHeader,
     String? coverHeaderText1,
@@ -1268,6 +1293,13 @@ class SolarSettingsModel {
       coverClientInfoColor: coverClientInfoColor ?? this.coverClientInfoColor,
       coverClientInfoSecondaryColor: coverClientInfoSecondaryColor ?? this.coverClientInfoSecondaryColor,
       coverShowClientInfo: coverShowClientInfo ?? this.coverShowClientInfo,
+      coverCompanyInfoPositionX: coverCompanyInfoPositionX ?? this.coverCompanyInfoPositionX,
+      coverCompanyInfoPositionY: coverCompanyInfoPositionY ?? this.coverCompanyInfoPositionY,
+      coverCompanyInfoWidth: coverCompanyInfoWidth ?? this.coverCompanyInfoWidth,
+      coverCompanyInfoFontSize: coverCompanyInfoFontSize ?? this.coverCompanyInfoFontSize,
+      coverCompanyInfoColor: coverCompanyInfoColor ?? this.coverCompanyInfoColor,
+      coverCompanyInfoSecondaryColor: coverCompanyInfoSecondaryColor ?? this.coverCompanyInfoSecondaryColor,
+      coverShowCompanyInfo: coverShowCompanyInfo ?? this.coverShowCompanyInfo,
       coverHeaderStyle: coverHeaderStyle ?? this.coverHeaderStyle,
       coverShowHeader: coverShowHeader ?? this.coverShowHeader,
       coverHeaderText1: coverHeaderText1 ?? this.coverHeaderText1,
@@ -1426,6 +1458,13 @@ class SolarSettingsModel {
       'coverClientInfoColor': coverClientInfoColor,
       'coverClientInfoSecondaryColor': coverClientInfoSecondaryColor,
       'coverShowClientInfo': coverShowClientInfo,
+      'coverCompanyInfoPositionX': coverCompanyInfoPositionX,
+      'coverCompanyInfoPositionY': coverCompanyInfoPositionY,
+      'coverCompanyInfoWidth': coverCompanyInfoWidth,
+      'coverCompanyInfoFontSize': coverCompanyInfoFontSize,
+      'coverCompanyInfoColor': coverCompanyInfoColor,
+      'coverCompanyInfoSecondaryColor': coverCompanyInfoSecondaryColor,
+      'coverShowCompanyInfo': coverShowCompanyInfo,
       'coverHeaderStyle': coverHeaderStyle,
       'coverShowHeader': coverShowHeader,
       'coverHeaderText1': coverHeaderText1,
@@ -1583,6 +1622,13 @@ class SolarSettingsModel {
       coverClientInfoColor: map['coverClientInfoColor'] as String? ?? '#0F172A',
       coverClientInfoSecondaryColor: map['coverClientInfoSecondaryColor'] as String? ?? '#D97706',
       coverShowClientInfo: map['coverShowClientInfo'] as bool? ?? true,
+      coverCompanyInfoPositionX: (map['coverCompanyInfoPositionX'] as num?)?.toDouble() ?? 0.58,
+      coverCompanyInfoPositionY: (map['coverCompanyInfoPositionY'] as num?)?.toDouble() ?? 0.90,
+      coverCompanyInfoWidth: (map['coverCompanyInfoWidth'] as num?)?.toDouble() ?? 240.0,
+      coverCompanyInfoFontSize: (map['coverCompanyInfoFontSize'] as num?)?.toDouble() ?? 9.0,
+      coverCompanyInfoColor: map['coverCompanyInfoColor'] as String? ?? '#0F172A',
+      coverCompanyInfoSecondaryColor: map['coverCompanyInfoSecondaryColor'] as String? ?? '#475569',
+      coverShowCompanyInfo: map['coverShowCompanyInfo'] as bool? ?? true,
       coverHeaderStyle: (map['coverHeaderStyle'] as num?)?.toInt() ?? 9,
       coverShowHeader: map['coverShowHeader'] as bool? ?? true,
       coverHeaderText1: map['coverHeaderText1'] as String? ?? 'PROPOSTA COMERCIAL',

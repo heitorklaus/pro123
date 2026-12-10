@@ -1219,246 +1219,160 @@ class _AutomationStudyFormCardState extends State<AutomationStudyFormCard> {
           ],
         );
 
-        final buttonsBlock = Column(
-          crossAxisAlignment:
-              isCompact ? CrossAxisAlignment.start : CrossAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
+        final buttonsBlock = Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: isCompact ? WrapAlignment.start : WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            // ── LINHA 1: AÇÕES DE PDF (PRÉVIA + PERSONALIZAR) ──
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // BOTÃO 1: PRÉVIA PDF
-                ElevatedButton.icon(
-                  onPressed: _isSaving ? null : _handlePreviewPdf,
-                  icon: _isSaving
-                      ? const SizedBox(
-                          width: 13,
-                          height: 13,
-                          child: CircularProgressIndicator(
-                              color: Colors.white, strokeWidth: 2),
-                        )
-                      : const Icon(Icons.picture_as_pdf_rounded,
-                          size: 15, color: Colors.white),
-                  label: Text(
-                    'PRÉVIA PDF',
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                      letterSpacing: 0.3,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFEF4444),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                    elevation: 2,
-                  ),
+            // 1. PRÉVIA PDF
+            ElevatedButton.icon(
+              onPressed: _isSaving ? null : _handlePreviewPdf,
+              icon: _isSaving
+                  ? const SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(
+                          color: Colors.white, strokeWidth: 2),
+                    )
+                  : const Icon(Icons.picture_as_pdf_rounded,
+                      size: 15, color: Colors.white),
+              label: Text(
+                'PRÉVIA PDF',
+                style: GoogleFonts.inter(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                  letterSpacing: 0.3,
                 ),
-                const SizedBox(width: 8),
-
-                // BOTÃO 2: PERSONALIZAR PDF (CONFIGURADOR A4 & PÁGINA 4)
-                ElevatedButton.icon(
-                  onPressed: _isSaving ? null : _handleCustomizePdf,
-                  icon: const Icon(Icons.tune_rounded,
-                      size: 15, color: Color(0xFF00E5FF)),
-                  label: Text(
-                    'PERSONALIZAR PDF',
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
-                      color: const Color(0xFF00E5FF),
-                      letterSpacing: 0.3,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF1E293B),
-                    foregroundColor: const Color(0xFF00E5FF),
-                    side:
-                        const BorderSide(color: Color(0xFF00E5FF), width: 1.1),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                    elevation: 2,
-                  ),
-                ),
-              ],
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFEF4444),
+                foregroundColor: Colors.white,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+                elevation: 2,
+              ),
             ),
-            const SizedBox(height: 8),
 
-            // ── LINHA 2: AÇÕES WEB & IA (PRÉVIA + PERSONALIZAR + IA) ──
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // BOTÃO 3: PRÉVIA PROPOSTA WEB
-                ElevatedButton.icon(
-                  onPressed: _isSaving ? null : _handlePreviewWeb,
-                  icon: _isSaving
-                      ? const SizedBox(
-                          width: 13,
-                          height: 13,
-                          child: CircularProgressIndicator(
-                              color: Colors.white, strokeWidth: 2),
-                        )
-                      : const Icon(Icons.laptop_chromebook_rounded,
-                          size: 15, color: Colors.white),
-                  label: Text(
-                    'PRÉVIA PROPOSTA WEB',
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                      letterSpacing: 0.3,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0284C7),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                    elevation: 2,
-                  ),
+            // 2. PRÉVIA PROPOSTA WEB
+            ElevatedButton.icon(
+              onPressed: _isSaving ? null : _handlePreviewWeb,
+              icon: _isSaving
+                  ? const SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(
+                          color: Colors.white, strokeWidth: 2),
+                    )
+                  : const Icon(Icons.laptop_chromebook_rounded,
+                      size: 15, color: Colors.white),
+              label: Text(
+                'PRÉVIA PROPOSTA WEB',
+                style: GoogleFonts.inter(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                  letterSpacing: 0.3,
                 ),
-                const SizedBox(width: 8),
-
-                // BOTÃO 4: PERSONALIZAR PROPOSTA WEB
-                OutlinedButton.icon(
-                  onPressed: _openThemeCustomizer,
-                  icon: const Icon(Icons.palette_rounded,
-                      size: 15, color: Color(0xFF00E5FF)),
-                  label: Text(
-                    'PERSONALIZAR PROPOSTA WEB',
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
-                      color: const Color(0xFF00E5FF),
-                    ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    side:
-                        const BorderSide(color: Color(0xFF00E5FF), width: 1.1),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-                const SizedBox(width: 8),
-
-                // BOTÃO 4: IMPORTAR COM IA
-                Container(
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF6366F1), Color(0xFF06B6D4)],
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF6366F1).withValues(alpha: 0.3),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: ElevatedButton.icon(
-                    onPressed: _isSaving ? null : _handleImportWithAi,
-                    icon: const Icon(Icons.auto_awesome_rounded,
-                        color: Colors.white, size: 16),
-                    label: Text(
-                      'IMPORTAR COM IA (PDF/IMG)',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.transparent,
-                      shadowColor: Colors.transparent,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 10),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                ),
-              ],
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0284C7),
+                foregroundColor: Colors.white,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+                elevation: 2,
+              ),
             ),
-            const SizedBox(height: 8),
 
-            // ── LINHA 3: SALVAR ESTUDO (AÇÃO PRINCIPAL) ──
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: _isSaving
-                      ? null
-                      : () => _handleSave(proceedToProposal: false),
-                  icon: _isSaving
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(
-                              color: Colors.white, strokeWidth: 2),
-                        )
-                      : const Icon(Icons.check_circle_rounded,
-                          size: 16, color: Colors.white),
-                  label: Text(
-                    isEditing ? 'SALVAR ALTERAÇÕES' : 'SALVAR ESTUDO',
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF10B981),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 18, vertical: 10),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                    elevation: 3,
-                  ),
+            // 3. PERSONALIZAR PDF & PERSONALIZAR PROPOSTA WEB (juntos)
+            ElevatedButton.icon(
+              onPressed: _isSaving ? null : _handleCustomizePdf,
+              icon: const Icon(Icons.tune_rounded,
+                  size: 15, color: Color(0xFF00E5FF)),
+              label: Text(
+                'PERSONALIZAR PDF',
+                style: GoogleFonts.inter(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.bold,
+                  color: const Color(0xFF00E5FF),
+                  letterSpacing: 0.3,
                 ),
-                if (widget.onProceedToProposal != null) ...[
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: _isSaving
-                        ? null
-                        : () => _handleSave(proceedToProposal: true),
-                    icon: const Icon(Icons.arrow_forward_rounded,
-                        size: 15, color: Colors.white),
-                    label: Text(
-                      widget.customProceedActionLabel ?? 'AVANÇAR P/ PROPOSTA',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF6366F1),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 10),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                      elevation: 2,
-                    ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF1E293B),
+                foregroundColor: const Color(0xFF00E5FF),
+                side: const BorderSide(color: Color(0xFF00E5FF), width: 1.1),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+                elevation: 2,
+              ),
+            ),
+
+            OutlinedButton.icon(
+              onPressed: _openThemeCustomizer,
+              icon: const Icon(Icons.palette_rounded,
+                  size: 15, color: Color(0xFF00E5FF)),
+              label: Text(
+                'PERSONALIZAR PROPOSTA WEB',
+                style: GoogleFonts.inter(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.bold,
+                  color: const Color(0xFF00E5FF),
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: Color(0xFF00E5FF), width: 1.1),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+
+            // 4. IMPORTAR COM IA (PDF/IMG)
+            Container(
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF6366F1), Color(0xFF06B6D4)],
+                ),
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF6366F1).withValues(alpha: 0.3),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
                   ),
                 ],
-              ],
+              ),
+              child: ElevatedButton.icon(
+                onPressed: _isSaving ? null : _handleImportWithAi,
+                icon: const Icon(Icons.auto_awesome_rounded,
+                    color: Colors.white, size: 16),
+                label: Text(
+                  'IMPORTAR COM IA (PDF/IMG)',
+                  style: GoogleFonts.inter(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
             ),
           ],
         );
@@ -1477,9 +1391,9 @@ class _AutomationStudyFormCardState extends State<AutomationStudyFormCard> {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Expanded(child: titleBlock),
+            Expanded(flex: 2, child: titleBlock),
             const SizedBox(width: 16),
-            buttonsBlock,
+            Flexible(flex: 5, child: buttonsBlock),
           ],
         );
       },

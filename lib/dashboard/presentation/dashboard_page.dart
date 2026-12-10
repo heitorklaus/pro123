@@ -12,6 +12,8 @@ import '../../app/layout/app_sidebar.dart';
 import '../../app/services/push_notification_service.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/widgets/feature_guided_tour.dart';
+import '../../app/widgets/module_screen_tips_catalog.dart';
 import '../../app/widgets/taos_logo.dart';
 import '../../app/widgets/taos_splash_view.dart';
 import '../../auth/data/repositories/auth_repository.dart';
@@ -46,6 +48,7 @@ import '../../users/presentation/widgets/ai_usage_badge.dart';
 import '../../users/presentation/widgets/user_dossier_dialog.dart';
 import '../../settings/data/services/company_service.dart';
 import '../../settings/data/services/settings_service.dart';
+import '../../settings/data/services/system_settings_service.dart';
 import '../../settings/presentation/settings_view.dart';
 import 'master_ai_quotas_view.dart';
 import '../../sites/presentation/site_builder_view.dart';
@@ -68,6 +71,8 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   late final AuthRepository _authRepo;
   StreamSubscription<UserModel?>? _userSub;
+  StreamSubscription<SubscriptionInfo>? _subscriptionSub;
+  Timer? _trialExpiryTimer;
   UserModel? _currentUser;
   bool _profitAlertChecked = false;
   bool _solarCreditAlertChecked = false;
@@ -88,6 +93,8 @@ class _DashboardPageState extends State<DashboardPage> {
   bool _pendingNewProposal = false;
   ProductSector? _preferredSector = ProductSector.solarPlant;
 
+  final GlobalKey<FeatureGuidedTourBannerState> _moduleTourKey =
+      GlobalKey<FeatureGuidedTourBannerState>();
   bool _isCheckingOnboarding = true;
   bool _needsOnboarding = false;
 
@@ -107,6 +114,21 @@ class _DashboardPageState extends State<DashboardPage> {
     _loadSubscriptionInfo();
     _checkFirstLoginOnboarding();
     _startPromoListener();
+    FeatureTourSupportRegistry.openSupportChat = () {
+      if (!mounted || _currentUser == null) return;
+      SupportChatFab.openDirectSupportChat(context, _currentUser!);
+    };
+    _listenGlobalTourConfig();
+  }
+
+  StreamSubscription? _globalConfigSub;
+
+  void _listenGlobalTourConfig() {
+    _globalConfigSub?.cancel();
+    _globalConfigSub = SystemSettingsService.getGlobalConfigStream().listen((cfg) {
+      FeatureTourSupportRegistry.tourEnabledNotifier.value =
+          cfg.moduleTipsTourEnabled;
+    }, onError: (_) {});
   }
 
   StreamSubscription<List<PromoCampaignModel>>? _promoSub;
@@ -325,29 +347,269 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void dispose() {
     _userSub?.cancel();
+    _subscriptionSub?.cancel();
+    _trialExpiryTimer?.cancel();
     _promoSub?.cancel();
+    _globalConfigSub?.cancel();
     ProposalAutoPdfSyncService.stopSync();
     super.dispose();
   }
 
   SubscriptionInfo? _subscriptionInfo;
+  bool _renewalLoginPromptShown = false;
+  bool _isExpiringSoonDialogOpen = false;
+  String? _lastTenAmPromptDate;
+
+  String _todayKey(DateTime dt) =>
+      '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
 
   bool get _isSuperMasterEmail =>
       (_currentUser?.email.trim().toLowerCase() ?? '') ==
       'heitorklaus@hotmail.com';
 
+  bool get _isSubscriptionExpiredLocked {
+    if (_isCheckingOnboarding || _needsOnboarding) return false;
+    final email = _currentUser?.email.trim().toLowerCase() ?? '';
+    if (_isSuperMasterEmail || UserModel.isMasterEmail(email)) {
+      return false;
+    }
+    final info = _subscriptionInfo;
+    if (info == null) return false;
+    return info.isExpired;
+  }
+
+  void _maybeShowExpiringSoonPrompt(
+    SubscriptionInfo info, {
+    required bool isScheduledTenAm,
+  }) {
+    if (_isCheckingOnboarding || _needsOnboarding) return;
+    final email = _currentUser?.email.trim().toLowerCase() ?? '';
+    if (_isSuperMasterEmail || UserModel.isMasterEmail(email)) return;
+    if (!info.isExpiringSoon || _isExpiringSoonDialogOpen) return;
+
+    final today = _todayKey(DateTime.now());
+    if (isScheduledTenAm) {
+      if (_lastTenAmPromptDate == today) return;
+      _lastTenAmPromptDate = today;
+    } else {
+      if (_renewalLoginPromptShown) return;
+      _renewalLoginPromptShown = true;
+      _lastTenAmPromptDate = today;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _isExpiringSoonDialogOpen ||
+          _isSubscriptionExpiredLocked) {
+        return;
+      }
+      _showExpiringSoonDialog(info);
+    });
+  }
+
+  Future<void> _showExpiringSoonDialog(SubscriptionInfo info) async {
+    if (_isExpiringSoonDialogOpen || !mounted) return;
+    _isExpiringSoonDialogOpen = true;
+    final days = info.remainingDays;
+    final planLabel = info.tierName?.isNotEmpty == true
+        ? 'Plano ${info.tierName}'
+        : info.plan.title;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0F172A),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: const Color(0xFFF59E0B).withValues(alpha: 0.6),
+                width: 1.5,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.6),
+                  blurRadius: 28,
+                  offset: const Offset(0, 12),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.notifications_active_rounded,
+                    color: Color(0xFFFBBF24),
+                    size: 32,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Seu plano vence em $days ${days == 1 ? 'dia' : 'dias'}!',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.outfit(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'O seu $planLabel está próximo do vencimento ($days ${days == 1 ? 'dia restante' : 'dias restantes'}). '
+                  'Você já pode renovar agora para evitar qualquer bloqueio no acesso ao sistema.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.inter(
+                    color: const Color(0xFF94A3B8),
+                    fontSize: 13,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 22),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _openSubscriptionPlansDialog();
+                    },
+                    icon: const Icon(Icons.workspace_premium_rounded, size: 18),
+                    label: Text(
+                      'RENOVAR PLANO AGORA',
+                      style: GoogleFonts.outfit(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFF59E0B),
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (_currentUser != null)
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        SupportChatFab.openDirectSupportChat(
+                          context,
+                          _currentUser!,
+                        );
+                      },
+                      icon: const Icon(Icons.support_agent_rounded, size: 18),
+                      label: Text(
+                        'Chat com Suporte',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF38BDF8),
+                        side: const BorderSide(color: Color(0xFF0284C7)),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: Text(
+                    'Lembrar depois',
+                    style: GoogleFonts.inter(
+                      color: const Color(0xFF94A3B8),
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    _isExpiringSoonDialogOpen = false;
+  }
+
   Future<void> _loadSubscriptionInfo() async {
     try {
       final user = _currentUser ?? await _authRepo.getCurrentUser();
+      final cid = user?.effectiveCompanyId;
+      final uid = user?.uid;
+
       final info = await SubscriptionService.getSubscriptionInfo(
-        companyId: user?.effectiveCompanyId,
-        userId: user?.uid,
+        companyId: cid,
+        userId: uid,
       );
       if (mounted) {
         setState(() {
           _subscriptionInfo = info;
         });
+        _maybeShowExpiringSoonPrompt(info, isScheduledTenAm: false);
       }
+
+      await _subscriptionSub?.cancel();
+      _subscriptionSub = SubscriptionService.watchSubscriptionInfo(
+        companyId: cid,
+        userId: uid,
+      ).listen((liveInfo) {
+        if (!mounted) return;
+        setState(() {
+          _subscriptionInfo = liveInfo;
+        });
+        _maybeShowExpiringSoonPrompt(liveInfo, isScheduledTenAm: false);
+      }, onError: (e) {
+        debugPrint('[DashboardPage] Erro no stream de assinatura: $e');
+      });
+
+      _trialExpiryTimer?.cancel();
+      _trialExpiryTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+        if (!mounted || _subscriptionInfo == null) return;
+        final now = DateTime.now();
+        final current = _subscriptionInfo!;
+        final until =
+            current.isActive ? current.paidUntil : current.trialExpiresAt;
+        if (until != null &&
+            !until.isAfter(now) &&
+            !current.isExpired) {
+          setState(() {
+            _subscriptionInfo = SubscriptionInfo(
+              status: 'expired',
+              plan: current.plan,
+              tierName: current.tierName,
+              trialStartedAt: current.trialStartedAt,
+              trialExpiresAt: current.trialExpiresAt,
+              paidUntil: current.paidUntil,
+              remainingDays: 0,
+            );
+          });
+          return;
+        }
+        // Dispara popup diária às 10:00 da manhã se o usuário já estiver logado
+        if (now.hour == 10 && now.minute == 0 && current.isExpiringSoon) {
+          _maybeShowExpiringSoonPrompt(current, isScheduledTenAm: true);
+        }
+      });
     } catch (e) {
       debugPrint('[DashboardPage] Erro ao carregar assinatura: $e');
     }
@@ -749,8 +1011,9 @@ class _DashboardPageState extends State<DashboardPage> {
       floatingActionButton: _currentUser != null
           ? SupportChatFab(currentUser: _currentUser!)
           : null,
-      bottomNavigationBar:
-          isMobile ? _buildMobileBottomNavBar(productsIcon: productsIcon) : null,
+      bottomNavigationBar: isMobile
+          ? _buildMobileBottomNavBar(productsIcon: productsIcon)
+          : null,
       drawer: isMobile
           ? Drawer(
               backgroundColor: const Color(0xFF0F172A),
@@ -809,7 +1072,7 @@ class _DashboardPageState extends State<DashboardPage> {
         title: isNativeMobileApp
             ? _buildClickableLogo(height: 48)
             : isMobile
-                ? _buildClickableLogo(height: 40)
+                ? _buildClickableLogo(height: 35.2)
                 : Row(
                     children: [
                       SizedBox(
@@ -818,7 +1081,7 @@ class _DashboardPageState extends State<DashboardPage> {
                           alignment: Alignment.centerLeft,
                           child: Padding(
                             padding: const EdgeInsets.only(left: 4),
-                            child: _buildClickableLogo(height: 80),
+                            child: _buildClickableLogo(height: 48.4),
                           ),
                         ),
                       ),
@@ -892,8 +1155,14 @@ class _DashboardPageState extends State<DashboardPage> {
                                 const SizedBox(width: 12),
                                 if (canCreateProducts)
                                   _QuickTopButton(
-                                    label: 'NOVA USINA',
-                                    icon: Icons.solar_power_rounded,
+                                    label: _preferredSector ==
+                                            ProductSector.solarPlant
+                                        ? 'NOVA USINA'
+                                        : 'NOVO ESTUDO',
+                                    icon: _preferredSector ==
+                                            ProductSector.solarPlant
+                                        ? Icons.solar_power_rounded
+                                        : Icons.design_services_rounded,
                                     color: const Color(0xFFF59E0B),
                                     onTap: _quickNewSolarPlant,
                                   ),
@@ -1007,11 +1276,15 @@ class _DashboardPageState extends State<DashboardPage> {
                           size: 14, color: Color(0xFF10B981)),
                       const SizedBox(width: 5),
                       Text(
-                        'PRO ATIVO',
+                        _subscriptionInfo!.isExpiringSoon
+                            ? '${(_subscriptionInfo!.tierName ?? 'PRO').toUpperCase()} • ${_subscriptionInfo!.remainingDays}D RESTANTES'
+                            : '${(_subscriptionInfo!.tierName ?? 'PRO').toUpperCase()} ATIVO',
                         style: GoogleFonts.inter(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
-                          color: const Color(0xFF10B981),
+                          color: _subscriptionInfo!.isExpiringSoon
+                              ? const Color(0xFFFBBF24)
+                              : const Color(0xFF10B981),
                         ),
                       ),
                     ],
@@ -1019,7 +1292,77 @@ class _DashboardPageState extends State<DashboardPage> {
                 ),
               ),
               const SizedBox(width: 8),
+              if (_subscriptionInfo!.isExpiringSoon) ...[
+                Center(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFF59E0B),
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20)),
+                    ),
+                    onPressed: _openSubscriptionPlansDialog,
+                    icon: const Icon(Icons.workspace_premium_rounded, size: 14),
+                    label: Text(
+                      'RENOVAR',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
             ],
+            if (ModuleScreenTipsCatalog.stepsFor(_activeItem).isNotEmpty)
+              ValueListenableBuilder<bool>(
+                valueListenable: FeatureTourSupportRegistry.tourEnabledNotifier,
+                builder: (context, tourEnabled, _) {
+                  if (!tourEnabled) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: Tooltip(
+                      message: 'Abrir Dicas da Tela deste módulo',
+                      child: TextButton.icon(
+                        onPressed: () => _moduleTourKey.currentState?.reopen(),
+                        icon: const Icon(
+                          Icons.lightbulb_outline_rounded,
+                          color: Color(0xFFFBBF24),
+                          size: 18,
+                        ),
+                        label: isMobile
+                            ? const SizedBox.shrink()
+                            : Text(
+                                'Dicas da Tela',
+                                style: GoogleFonts.inter(
+                                  color: const Color(0xFFFDE68A),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                        style: TextButton.styleFrom(
+                          backgroundColor:
+                              const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isMobile ? 8 : 11,
+                            vertical: 6,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            side: BorderSide(
+                              color: const Color(0xFFF59E0B)
+                                  .withValues(alpha: 0.35),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
             ValueListenableBuilder<ThemeMode>(
               valueListenable: AppTheme.themeModeNotifier,
               builder: (context, themeMode, _) {
@@ -1072,7 +1415,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   return SizedBox(
                     width: constraints.maxWidth,
                     height: constraints.maxHeight,
-                    child: _buildMiolo(),
+                    child: _buildMioloWithModuleTips(),
                   );
                 },
               ),
@@ -1095,7 +1438,7 @@ class _DashboardPageState extends State<DashboardPage> {
                       return SizedBox(
                         width: constraints.maxWidth,
                         height: constraints.maxHeight,
-                        child: _buildMiolo(),
+                        child: _buildMioloWithModuleTips(),
                       );
                     },
                   ),
@@ -1111,20 +1454,171 @@ class _DashboardPageState extends State<DashboardPage> {
         const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
             _openGlobalSearch,
       },
-      child: showNativeTrialRibbon
-          ? Stack(
-              children: [
-                scaffoldWidget,
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  child: _NativeTrialCornerRibbon(
-                    onTap: _openAnimatedSubscriptionDialog,
+      child: Stack(
+        children: [
+          scaffoldWidget,
+          if (showNativeTrialRibbon && !_isSubscriptionExpiredLocked)
+            Positioned(
+              top: 0,
+              right: 0,
+              child: _NativeTrialCornerRibbon(
+                onTap: _openAnimatedSubscriptionDialog,
+              ),
+            ),
+          if (_isSubscriptionExpiredLocked)
+            _buildExpiredSubscriptionLockOverlay(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExpiredSubscriptionLockOverlay() {
+    final email = _currentUser?.email ?? '';
+    return Positioned.fill(
+      child: Material(
+        color: const Color(0xFF020617).withValues(alpha: 0.92),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Container(
+                padding: const EdgeInsets.all(28),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0F172A),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.55),
+                    width: 1.5,
                   ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.65),
+                      blurRadius: 36,
+                      offset: const Offset(0, 14),
+                    ),
+                  ],
                 ),
-              ],
-            )
-          : scaffoldWidget,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: const Color(0xFFF59E0B).withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.lock_clock_rounded,
+                        color: Color(0xFFFBBF24),
+                        size: 38,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      'Período Grátis Encerrado',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.outfit(
+                        color: Colors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Seu período de avaliação gratuita ou plano para $email chegou ao fim. '
+                      'Renove sua assinatura para continuar acessando clientes, propostas, contratos e o Estúdio Solar.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.inter(
+                        color: const Color(0xFF94A3B8),
+                        fontSize: 13.5,
+                        height: 1.5,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: _openSubscriptionPlansDialog,
+                        icon: const Icon(Icons.workspace_premium_rounded,
+                            size: 20),
+                        label: Text(
+                          'RENOVAR PLANO AGORA',
+                          style: GoogleFonts.outfit(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFF59E0B),
+                          foregroundColor: Colors.black,
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    if (_currentUser != null)
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => SupportChatFab.openDirectSupportChat(
+                            context,
+                            _currentUser!,
+                            initialTopic: 'Usuario com plano Vencido',
+                          ),
+                          icon: const Icon(Icons.support_agent_rounded, size: 18),
+                          label: Text(
+                            'Chat com Suporte',
+                            style: GoogleFonts.inter(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF38BDF8),
+                            side: const BorderSide(color: Color(0xFF0284C7)),
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: () async {
+                        await _authRepo.logout();
+                        if (!mounted) return;
+                        Modular.to.navigate('/auth/login');
+                      },
+                      icon: const Icon(
+                        Icons.logout_rounded,
+                        size: 16,
+                        color: Color(0xFFF87171),
+                      ),
+                      label: Text(
+                        'Sair / Trocar de Conta',
+                        style: GoogleFonts.inter(
+                          color: const Color(0xFFF87171),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1163,7 +1657,12 @@ class _DashboardPageState extends State<DashboardPage> {
     final canViewClients = _currentUser?.canViewClients ?? false;
     final canViewContracts = _currentUser?.canViewContracts ?? false;
 
-    final entries = <({AppSidebarItem item, IconData icon, IconData selectedIcon, String label})>[
+    final entries = <({
+      AppSidebarItem item,
+      IconData icon,
+      IconData selectedIcon,
+      String label
+    })>[
       (
         item: AppSidebarItem.dashboard,
         icon: Icons.home_outlined,
@@ -1214,156 +1713,156 @@ class _DashboardPageState extends State<DashboardPage> {
     return Padding(
       padding: EdgeInsets.fromLTRB(12, 0, 12, bottomPadding),
       child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 220),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          child: _isMobileNavMinimized
-              ? Center(
-                  key: const ValueKey('nav-minimized'),
-                  heightFactor: 1,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
-                    child: BackdropFilter(
-                      filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                      child: Material(
-                        color: isDark
-                            ? const Color(0xFF0F172A).withValues(alpha: 0.72)
-                            : Colors.white.withValues(alpha: 0.8),
-                        child: InkWell(
-                          onTap: () =>
-                              setState(() => _isMobileNavMinimized = false),
-                          borderRadius: BorderRadius.circular(20),
-                          child: Container(
-                            width: 56,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: isDark
-                                    ? Colors.white.withValues(alpha: 0.16)
-                                    : Colors.black.withValues(alpha: 0.1),
-                              ),
-                            ),
-                            child: Icon(
-                              Icons.keyboard_arrow_up_rounded,
-                              size: 22,
+        duration: const Duration(milliseconds: 220),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: _isMobileNavMinimized
+            ? Center(
+                key: const ValueKey('nav-minimized'),
+                heightFactor: 1,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: BackdropFilter(
+                    filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                    child: Material(
+                      color: isDark
+                          ? const Color(0xFF0F172A).withValues(alpha: 0.72)
+                          : Colors.white.withValues(alpha: 0.8),
+                      child: InkWell(
+                        onTap: () =>
+                            setState(() => _isMobileNavMinimized = false),
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          width: 56,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
                               color: isDark
-                                  ? const Color(0xFF38BDF8)
-                                  : const Color(0xFF0284C7),
+                                  ? Colors.white.withValues(alpha: 0.16)
+                                  : Colors.black.withValues(alpha: 0.1),
                             ),
+                          ),
+                          child: Icon(
+                            Icons.keyboard_arrow_up_rounded,
+                            size: 22,
+                            color: isDark
+                                ? const Color(0xFF38BDF8)
+                                : const Color(0xFF0284C7),
                           ),
                         ),
                       ),
                     ),
                   ),
-                )
-              : ClipRRect(
-                  key: const ValueKey('nav-expanded'),
-                  borderRadius: BorderRadius.circular(34),
-                  child: BackdropFilter(
-                    filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                    child: Container(
-                      height: 64,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 5),
-                      decoration: BoxDecoration(
+                ),
+              )
+            : ClipRRect(
+                key: const ValueKey('nav-expanded'),
+                borderRadius: BorderRadius.circular(34),
+                child: BackdropFilter(
+                  filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  child: Container(
+                    height: 64,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF0F172A).withValues(alpha: 0.72)
+                          : Colors.white.withValues(alpha: 0.78),
+                      borderRadius: BorderRadius.circular(34),
+                      border: Border.all(
                         color: isDark
-                            ? const Color(0xFF0F172A).withValues(alpha: 0.72)
-                            : Colors.white.withValues(alpha: 0.78),
-                        borderRadius: BorderRadius.circular(34),
-                        border: Border.all(
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.14)
-                              : Colors.black.withValues(alpha: 0.08),
-                          width: 1,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black
-                                .withValues(alpha: isDark ? 0.35 : 0.12),
-                            blurRadius: 20,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
+                            ? Colors.white.withValues(alpha: 0.14)
+                            : Colors.black.withValues(alpha: 0.08),
+                        width: 1,
                       ),
-                      child: Row(
-                        children: [
-                          for (int i = 0; i < entries.length; i++)
-                            Expanded(
-                              child: Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  onTap: () =>
-                                      _handleSidebarItemSelected(entries[i].item),
-                                  borderRadius: BorderRadius.circular(28),
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 200),
-                                    curve: Curves.easeOutCubic,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 4, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: i == matchedIdx
-                                          ? (isDark
-                                              ? Colors.white
-                                                  .withValues(alpha: 0.14)
-                                              : const Color(0xFF0EA5E9)
-                                                  .withValues(alpha: 0.14))
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(28),
-                                    ),
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(
-                                          i == matchedIdx
-                                              ? entries[i].selectedIcon
-                                              : entries[i].icon,
-                                          size: 22,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black
+                              .withValues(alpha: isDark ? 0.35 : 0.12),
+                          blurRadius: 20,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        for (int i = 0; i < entries.length; i++)
+                          Expanded(
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: () =>
+                                    _handleSidebarItemSelected(entries[i].item),
+                                borderRadius: BorderRadius.circular(28),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 200),
+                                  curve: Curves.easeOutCubic,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 4, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: i == matchedIdx
+                                        ? (isDark
+                                            ? Colors.white
+                                                .withValues(alpha: 0.14)
+                                            : const Color(0xFF0EA5E9)
+                                                .withValues(alpha: 0.14))
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(28),
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        i == matchedIdx
+                                            ? entries[i].selectedIcon
+                                            : entries[i].icon,
+                                        size: 22,
+                                        color: i == matchedIdx
+                                            ? (isDark
+                                                ? const Color(0xFF38BDF8)
+                                                : const Color(0xFF0284C7))
+                                            : (isDark
+                                                ? const Color(0xFFCBD5E1)
+                                                : const Color(0xFF475569)),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        entries[i].label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.inter(
+                                          fontSize: 10,
+                                          fontWeight: i == matchedIdx
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
                                           color: i == matchedIdx
                                               ? (isDark
-                                                  ? const Color(0xFF38BDF8)
+                                                  ? Colors.white
                                                   : const Color(0xFF0284C7))
                                               : (isDark
                                                   ? const Color(0xFFCBD5E1)
                                                   : const Color(0xFF475569)),
                                         ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          entries[i].label,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: GoogleFonts.inter(
-                                            fontSize: 10,
-                                            fontWeight: i == matchedIdx
-                                                ? FontWeight.w700
-                                                : FontWeight.w500,
-                                            color: i == matchedIdx
-                                                ? (isDark
-                                                    ? Colors.white
-                                                    : const Color(0xFF0284C7))
-                                                : (isDark
-                                                    ? const Color(0xFFCBD5E1)
-                                                    : const Color(0xFF475569)),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
                             ),
-                        ],
-                      ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
-        ),
-      );
+              ),
+      ),
+    );
   }
 
   void _handleSidebarItemSelected(AppSidebarItem item) {
-    if (item == AppSidebarItem.products) {
+    if (item == AppSidebarItem.products &&
+        _preferredSector == ProductSector.solarPlant) {
       _showSolarCatalogMenuDialog();
       return;
     }
@@ -1597,6 +2096,48 @@ class _DashboardPageState extends State<DashboardPage> {
           );
         },
       ),
+    );
+  }
+
+  Widget _buildMioloWithModuleTips() {
+    final tips = ModuleScreenTipsCatalog.stepsFor(_activeItem);
+    if (tips.isEmpty) {
+      return _buildMiolo();
+    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: FeatureTourSupportRegistry.tourEnabledNotifier,
+      builder: (context, tourEnabled, _) {
+        if (!tourEnabled) {
+          return _buildMiolo();
+        }
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: FeatureGuidedTourBanner(
+                key: _moduleTourKey,
+                tourKey: 'module_tour_${_activeItem.name}',
+                steps: tips,
+                onSupportChatTap: _currentUser != null
+                    ? () => SupportChatFab.openDirectSupportChat(
+                        context, _currentUser!)
+                    : null,
+              ),
+            ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, inner) {
+                  return SizedBox(
+                    width: inner.maxWidth,
+                    height: inner.maxHeight,
+                    child: _buildMiolo(),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 

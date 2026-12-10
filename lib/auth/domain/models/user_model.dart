@@ -27,6 +27,7 @@ class UserPermissions {
   final bool viewSuppliers;
   final bool createSuppliers;
   final bool viewAllSuppliers;
+  final bool requestSupplierQuotes;
 
   // Inteligência Artificial
   final bool useAi; // Acesso à leitura de faturas, PDF de usinas e assistente de propostas IA
@@ -52,6 +53,7 @@ class UserPermissions {
     this.viewSuppliers = true,
     this.createSuppliers = true,
     this.viewAllSuppliers = false,
+    this.requestSupplierQuotes = false,
     this.useAi = true,
     this.manageSettings = false,
     this.manageUsers = false,
@@ -78,6 +80,7 @@ class UserPermissions {
           viewSuppliers: true,
           createSuppliers: true,
           viewAllSuppliers: true,
+          requestSupplierQuotes: true,
           useAi: true,
           manageSettings: true,
           manageUsers: true,
@@ -100,6 +103,7 @@ class UserPermissions {
           viewSuppliers: true,
           createSuppliers: true,
           viewAllSuppliers: false,
+          requestSupplierQuotes: true,
           useAi: true,
           manageSettings: false,
           manageUsers: false,
@@ -123,6 +127,7 @@ class UserPermissions {
           viewSuppliers: true,
           createSuppliers: false,
           viewAllSuppliers: false,
+          requestSupplierQuotes: false,
           useAi: true,
           manageSettings: false,
           manageUsers: false,
@@ -149,6 +154,7 @@ class UserPermissions {
       viewSuppliers: map['viewSuppliers'] as bool? ?? true,
       createSuppliers: map['createSuppliers'] as bool? ?? (map['editLeads'] as bool? ?? false),
       viewAllSuppliers: map['viewAllSuppliers'] as bool? ?? false,
+      requestSupplierQuotes: map['requestSupplierQuotes'] as bool? ?? false,
       useAi: map['useAi'] as bool? ?? true,
       manageSettings: map['manageSettings'] as bool? ?? false,
       manageUsers: map['manageUsers'] as bool? ?? false,
@@ -173,6 +179,7 @@ class UserPermissions {
       'viewSuppliers': viewSuppliers,
       'createSuppliers': createSuppliers,
       'viewAllSuppliers': viewAllSuppliers,
+      'requestSupplierQuotes': requestSupplierQuotes,
       'useAi': useAi,
       'manageSettings': manageSettings,
       'manageUsers': manageUsers,
@@ -196,6 +203,7 @@ class UserPermissions {
     bool? viewSuppliers,
     bool? createSuppliers,
     bool? viewAllSuppliers,
+    bool? requestSupplierQuotes,
     bool? useAi,
     bool? manageSettings,
     bool? manageUsers,
@@ -217,6 +225,7 @@ class UserPermissions {
       viewSuppliers: viewSuppliers ?? this.viewSuppliers,
       createSuppliers: createSuppliers ?? this.createSuppliers,
       viewAllSuppliers: viewAllSuppliers ?? this.viewAllSuppliers,
+      requestSupplierQuotes: requestSupplierQuotes ?? this.requestSupplierQuotes,
       useAi: useAi ?? this.useAi,
       manageSettings: manageSettings ?? this.manageSettings,
       manageUsers: manageUsers ?? this.manageUsers,

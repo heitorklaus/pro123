@@ -66,7 +66,11 @@ class AiUsageTelemetryService {
     GlobalSystemConfig config, {
     UserModel? companyOwner,
   }) {
-    if (user.isSuperAdmin) return 999999999;
+    if (user.isSuperAdmin ||
+        PlanCostPolicy.isUnlimitedTier(user.aiPlanTier) ||
+        PlanCostPolicy.isUnlimitedTier(companyOwner?.aiPlanTier)) {
+      return 999999999;
+    }
     if (user.customDailyTokenQuota != null && user.customDailyTokenQuota! > 0) {
       return user.customDailyTokenQuota!;
     }
@@ -86,7 +90,11 @@ class AiUsageTelemetryService {
     GlobalSystemConfig config, {
     UserModel? companyOwner,
   }) {
-    if (user.isSuperAdmin) return 0.0;
+    if (user.isSuperAdmin ||
+        PlanCostPolicy.isUnlimitedTier(user.aiPlanTier) ||
+        PlanCostPolicy.isUnlimitedTier(companyOwner?.aiPlanTier)) {
+      return 0.0;
+    }
     if (user.customDailyBrlQuota != null && user.customDailyBrlQuota! > 0) {
       return user.customDailyBrlQuota!;
     }
@@ -307,6 +315,16 @@ class AiUsageTelemetryService {
     }
 
     final tier = (companyOwner?.aiPlanTier ?? user.aiPlanTier).toUpperCase();
+    if (tier == 'UNLIMITED') {
+      return (
+        allowed: true,
+        usedTokens: 0,
+        maxTokens: 999999999,
+        usedBrl: 0.0,
+        maxBrl: 0.0,
+        tier: 'unlimited',
+      );
+    }
     final maxTokens = getEffectiveDailyTokenQuota(
       user,
       config,
@@ -477,6 +495,17 @@ class AiUsageTelemetryService {
     }
 
     final tier = PlanCostPolicy.normalizeTier(companyOwner?.aiPlanTier ?? user.aiPlanTier);
+    if (PlanCostPolicy.isUnlimitedTier(tier)) {
+      return (
+        allowed: true,
+        nearLimit: false,
+        companyId: cid,
+        tier: 'unlimited',
+        usedBrl: 0.0,
+        maxCostBrl: 0.0,
+        planPriceBrl: 0.0,
+      );
+    }
     final planPriceBrl = PlanCostPolicy.planPriceBrl(tier);
     final maxCostBrl = PlanCostPolicy.maxMonthlyCostBrl(tier);
     final monthKey = DateFormat('yyyy-MM').format(DateTime.now());

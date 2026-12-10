@@ -16,6 +16,7 @@ class GlobalSystemConfig {
   final double geminiOutputUsdPer1M; // Preço USD por 1M tokens de saída
   final bool aiEnabledForUsers; // Liga/Desliga IA para usuários comuns (false = só heitorklaus@hotmail.com)
   final bool allowPublicRegistration; // Liga/Desliga novos cadastros públicos de usuários
+  final bool moduleTipsTourEnabled; // Liga/Desliga o Tour "Dicas da Tela" em todos os módulos
   final double supportDailyMediaLimitMb; // Cota diária de imagem/áudio (MB) no Chat de Suporte por usuário
   final int supportDailyTextQuota; // Cota diária de mensagens de texto no Chat de Suporte por usuário
   final List<PlanCatalogItem> plansCatalog; // Catálogo configurável de planos e valores
@@ -36,6 +37,7 @@ class GlobalSystemConfig {
     this.geminiOutputUsdPer1M = 2.50,
     this.aiEnabledForUsers = true,
     this.allowPublicRegistration = true,
+    this.moduleTipsTourEnabled = true,
     this.supportDailyMediaLimitMb = 10.0,
     this.supportDailyTextQuota = 100,
     this.plansCatalog = const [],
@@ -89,6 +91,7 @@ class GlobalSystemConfig {
       geminiOutputUsdPer1M: 2.50,
       aiEnabledForUsers: true,
       allowPublicRegistration: true,
+      moduleTipsTourEnabled: true,
       supportDailyMediaLimitMb: 10.0,
       supportDailyTextQuota: 100,
       plansCatalog: PlanCostPolicy.defaultCatalog(),
@@ -137,6 +140,7 @@ class GlobalSystemConfig {
       geminiOutputUsdPer1M: (map['geminiOutputUsdPer1M'] as num?)?.toDouble() ?? 2.50,
       aiEnabledForUsers: map['aiEnabledForUsers'] as bool? ?? true,
       allowPublicRegistration: map['allowPublicRegistration'] as bool? ?? true,
+      moduleTipsTourEnabled: map['moduleTipsTourEnabled'] as bool? ?? true,
       supportDailyMediaLimitMb: (map['supportDailyMediaLimitMb'] as num?)?.toDouble() ?? 10.0,
       supportDailyTextQuota: (map['supportDailyTextQuota'] as num?)?.toInt() ?? 100,
       plansCatalog: catalog,
@@ -160,6 +164,7 @@ class GlobalSystemConfig {
       'geminiOutputUsdPer1M': geminiOutputUsdPer1M,
       'aiEnabledForUsers': aiEnabledForUsers,
       'allowPublicRegistration': allowPublicRegistration,
+      'moduleTipsTourEnabled': moduleTipsTourEnabled,
       'supportDailyMediaLimitMb': supportDailyMediaLimitMb,
       'supportDailyTextQuota': supportDailyTextQuota,
       'plansCatalog': effectivePlansCatalog.map((e) => e.toMap()).toList(),
@@ -182,6 +187,7 @@ class GlobalSystemConfig {
     double? geminiOutputUsdPer1M,
     bool? aiEnabledForUsers,
     bool? allowPublicRegistration,
+    bool? moduleTipsTourEnabled,
     double? supportDailyMediaLimitMb,
     int? supportDailyTextQuota,
     List<PlanCatalogItem>? plansCatalog,
@@ -202,6 +208,7 @@ class GlobalSystemConfig {
       geminiOutputUsdPer1M: geminiOutputUsdPer1M ?? this.geminiOutputUsdPer1M,
       aiEnabledForUsers: aiEnabledForUsers ?? this.aiEnabledForUsers,
       allowPublicRegistration: allowPublicRegistration ?? this.allowPublicRegistration,
+      moduleTipsTourEnabled: moduleTipsTourEnabled ?? this.moduleTipsTourEnabled,
       supportDailyMediaLimitMb: supportDailyMediaLimitMb ?? this.supportDailyMediaLimitMb,
       supportDailyTextQuota: supportDailyTextQuota ?? this.supportDailyTextQuota,
       plansCatalog: plansCatalog ?? this.plansCatalog,

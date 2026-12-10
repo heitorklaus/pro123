@@ -26,6 +26,28 @@ class SupportChatFab extends StatefulWidget {
 
   const SupportChatFab({super.key, required this.currentUser});
 
+  /// Abre diretamente o chat de suporte (ex: a partir da popup de renovação ou bloqueio)
+  static Future<void> openDirectSupportChat(
+    BuildContext context,
+    UserModel currentUser, {
+    String? initialTopic,
+  }) {
+    final uidHash =
+        currentUser.uid.hashCode.abs().toString().padLeft(4, '0').substring(0, 4);
+    final ticketCode = 'SUP-${DateTime.now().year}-$uidHash';
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => _SupportChatDialog(
+        currentUser: currentUser,
+        ticketCode: ticketCode,
+        initialTopic: initialTopic,
+        isFloating: false,
+        onToggleFloating: () {},
+        onClose: () => Navigator.of(ctx).pop(),
+      ),
+    );
+  }
+
   @override
   State<SupportChatFab> createState() => _SupportChatFabState();
 }
@@ -306,15 +328,17 @@ class _SupportChatFabState extends State<SupportChatFab> {
 class _SupportChatDialog extends StatefulWidget {
   final UserModel currentUser;
   final String ticketCode;
+  final String? initialTopic;
   final bool isFloating;
   final VoidCallback? onToggleFloating;
-  final VoidCallback? onClose;
   final ValueChanged<Offset>? onDrag;
   final ValueChanged<Offset>? onResize;
+  final VoidCallback? onClose;
 
   const _SupportChatDialog({
     required this.currentUser,
     required this.ticketCode,
+    this.initialTopic,
     this.isFloating = false,
     this.onToggleFloating,
     this.onClose,
@@ -338,6 +362,32 @@ class _SupportChatDialogState extends State<_SupportChatDialog> {
   DateTime? _lastTextSentAt;
   DateTime? _floodBlockedUntil;
   final List<DateTime> _recentTextSentTimestamps = [];
+
+  @override
+  void initState() {
+    super.initState();
+    final topic = widget.initialTopic?.trim();
+    if (topic != null && topic.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _saveTopicSilently(topic);
+      });
+    }
+  }
+
+  /// Salva o tópico apenas no metadado do atendimento (não polui o chat do usuário);
+  /// o bot do WhatsApp exibe o tópico abaixo de "Chat Painel • SUP" quando a mensagem chegar.
+  Future<void> _saveTopicSilently(String topic) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection('support_chats')
+          .doc(widget.currentUser.uid)
+          .set({
+        'topic': topic,
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('[SupportChat] Erro ao salvar tópico: $e');
+    }
+  }
   String? _lastSeenDocId;
   int _lastSeenCount = 0;
 
@@ -530,6 +580,10 @@ class _SupportChatDialogState extends State<_SupportChatDialog> {
         'userPhone': widget.currentUser.phone ?? '',
         'companyId': widget.currentUser.effectiveCompanyId,
         'ticketCode': widget.ticketCode,
+        'topic': (widget.initialTopic != null &&
+                widget.initialTopic!.trim().isNotEmpty)
+            ? widget.initialTopic!.trim()
+            : FieldValue.delete(),
         'lastMessage': previewLabel,
         'lastSenderRole': 'user',
         'lastMediaType': mediaType,

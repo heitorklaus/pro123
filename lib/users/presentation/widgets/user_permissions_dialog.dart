@@ -37,6 +37,7 @@ class _UserPermissionsDialogState extends State<UserPermissionsDialog> {
   late bool _viewSuppliers;
   late bool _createSuppliers;
   late bool _viewAllSuppliers;
+  late bool _requestSupplierQuotes;
   late bool _useAi;
   late bool _manageSettings;
   late bool _manageUsers;
@@ -64,6 +65,7 @@ class _UserPermissionsDialogState extends State<UserPermissionsDialog> {
     _viewSuppliers = p.viewSuppliers;
     _createSuppliers = p.createSuppliers;
     _viewAllSuppliers = p.viewAllSuppliers;
+    _requestSupplierQuotes = p.requestSupplierQuotes;
     _useAi = p.useAi;
     _manageSettings = p.manageSettings;
     _manageUsers = p.manageUsers;
@@ -88,6 +90,7 @@ class _UserPermissionsDialogState extends State<UserPermissionsDialog> {
       _viewSuppliers = preset.viewSuppliers;
       _createSuppliers = preset.createSuppliers;
       _viewAllSuppliers = preset.viewAllSuppliers;
+      _requestSupplierQuotes = preset.requestSupplierQuotes;
       _useAi = preset.useAi;
       _manageSettings = preset.manageSettings;
       _manageUsers = preset.manageUsers;
@@ -114,6 +117,7 @@ class _UserPermissionsDialogState extends State<UserPermissionsDialog> {
         viewSuppliers: _viewSuppliers,
         createSuppliers: _createSuppliers,
         viewAllSuppliers: _viewAllSuppliers,
+        requestSupplierQuotes: _requestSupplierQuotes,
         useAi: _useAi,
         manageSettings: _manageSettings,
         manageUsers: _manageUsers,
@@ -370,6 +374,7 @@ class _UserPermissionsDialogState extends State<UserPermissionsDialog> {
                             _viewAllContracts = false;
                             _deleteContracts = false;
                             _createSuppliers = false;
+                            _requestSupplierQuotes = false;
                             _manageSettings = false;
                             _manageUsers = false;
                           }),
@@ -540,6 +545,12 @@ class _UserPermissionsDialogState extends State<UserPermissionsDialog> {
                         subtitle: 'Se desmarcado, verá apenas fornecedores criados por ele ou compartilhados',
                         value: _viewAllSuppliers,
                         onChanged: (val) => setState(() => _viewAllSuppliers = val),
+                      ),
+                      _permissionSwitch(
+                        title: 'Solicitar Cotações em Lote no WhatsApp',
+                        subtitle: 'Permite pedir cotações pelo WhatsApp para todos os fornecedores ativos da conta',
+                        value: _requestSupplierQuotes,
+                        onChanged: (val) => setState(() => _requestSupplierQuotes = val),
                       ),
                     ],
                   ),

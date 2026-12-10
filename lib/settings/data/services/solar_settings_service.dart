@@ -395,43 +395,41 @@ class SolarSettingsService {
           model = SolarSettingsModel.fromMap(doc.data()!);
         }
 
-        // Se o modelo de usina não tiver dados da empresa, busca da raiz companies/{cid}
-        if (model == null || model.companyName == null || model.companyName!.isEmpty) {
-          final companyDoc = await FirebaseFirestore.instance
-              .collection('companies')
-              .doc(cid)
-              .get();
-          if (companyDoc.exists && companyDoc.data() != null) {
-            final cdata = companyDoc.data()!;
-            final cName = cdata['name'] as String? ?? (cdata['tradeName'] as String?);
-            final cDoc = cdata['document'] as String? ?? (cdata['cnpj'] as String?);
-            final cPhone = cdata['phone'] as String?;
-            final cWeb = cdata['website'] as String?;
-            final cInsta = cdata['instagram'] as String?;
-            final cSlogan = cdata['slogan'] as String?;
-            final cLogo = cdata['logoBase64'] as String?;
+        // Sempre hidrata os dados institucionais mais recentes de companies/{cid}
+        final companyDoc = await FirebaseFirestore.instance
+            .collection('companies')
+            .doc(cid)
+            .get();
+        if (companyDoc.exists && companyDoc.data() != null) {
+          final cdata = companyDoc.data()!;
+          final cName = cdata['name'] as String? ?? (cdata['tradeName'] as String?);
+          final cDoc = cdata['document'] as String? ?? (cdata['cnpj'] as String?);
+          final cPhone = cdata['phone'] as String?;
+          final cWeb = cdata['website'] as String?;
+          final cInsta = cdata['instagram'] as String?;
+          final cSlogan = cdata['slogan'] as String?;
+          final cLogo = cdata['logoBase64'] as String?;
 
-            if (model != null) {
-              model = model.copyWith(
-                companyName: model.companyName?.isNotEmpty == true ? model.companyName : cName,
-                companyDocument: model.companyDocument?.isNotEmpty == true ? model.companyDocument : cDoc,
-                companyPhone: model.companyPhone?.isNotEmpty == true ? model.companyPhone : cPhone,
-                companyWebsite: model.companyWebsite?.isNotEmpty == true ? model.companyWebsite : cWeb,
-                companyInstagram: model.companyInstagram?.isNotEmpty == true ? model.companyInstagram : cInsta,
-                companySlogan: model.companySlogan?.isNotEmpty == true ? model.companySlogan : cSlogan,
-                companyLogoBase64: model.companyLogoBase64?.isNotEmpty == true ? model.companyLogoBase64 : cLogo,
-              );
-            } else if (cName != null && cName.isNotEmpty) {
-              model = SolarSettingsModel.initial().copyWith(
-                companyName: cName,
-                companyDocument: cDoc,
-                companyPhone: cPhone,
-                companyWebsite: cWeb,
-                companyInstagram: cInsta,
-                companySlogan: cSlogan,
-                companyLogoBase64: cLogo,
-              );
-            }
+          if (model != null) {
+            model = model.copyWith(
+              companyName: (cName != null && cName.isNotEmpty) ? cName : model.companyName,
+              companyDocument: (cDoc != null && cDoc.isNotEmpty) ? cDoc : model.companyDocument,
+              companyPhone: (cPhone != null && cPhone.isNotEmpty) ? cPhone : model.companyPhone,
+              companyWebsite: (cWeb != null && cWeb.isNotEmpty) ? cWeb : model.companyWebsite,
+              companyInstagram: (cInsta != null && cInsta.isNotEmpty) ? cInsta : model.companyInstagram,
+              companySlogan: (cSlogan != null && cSlogan.isNotEmpty) ? cSlogan : model.companySlogan,
+              companyLogoBase64: (cLogo != null && cLogo.isNotEmpty) ? cLogo : model.companyLogoBase64,
+            );
+          } else if (cName != null && cName.isNotEmpty) {
+            model = SolarSettingsModel.initial().copyWith(
+              companyName: cName,
+              companyDocument: cDoc,
+              companyPhone: cPhone,
+              companyWebsite: cWeb,
+              companyInstagram: cInsta,
+              companySlogan: cSlogan,
+              companyLogoBase64: cLogo,
+            );
           }
         }
 

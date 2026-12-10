@@ -238,6 +238,7 @@ class CorporateWaveCoverView extends StatelessWidget {
   final String? clientName;
   final String? locationAndDate;
   final String? companyName;
+  final String? companyDoc;
   final String? companyPhone;
   final String? companyEmail;
   final String? companyWebsite;
@@ -277,6 +278,7 @@ class CorporateWaveCoverView extends StatelessWidget {
     this.clientName,
     this.locationAndDate = 'Brasil • 2026',
     this.companyName,
+    this.companyDoc,
     this.companyPhone = '(11) 98765-4321',
     this.companyEmail = 'contato@empresa.com.br',
     this.companyWebsite = 'www.empresa.com.br',
@@ -459,35 +461,74 @@ class CorporateWaveCoverView extends StatelessWidget {
                 Positioned(
                   left: (logoPositionX ?? 0.62) * baseA4Width,
                   top: (logoPositionY ?? 0.05) * baseA4Height,
-                  child: (companyLogoBase64 != null &&
-                          companyLogoBase64!.isNotEmpty)
-                      ? Image.memory(
-                          base64Decode(companyLogoBase64!.contains(',')
-                              ? companyLogoBase64!.split(',').last
-                              : companyLogoBase64!),
-                          width: logoWidth.clamp(40.0, 220.0),
-                          fit: BoxFit.contain,
-                        )
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.business_center_rounded,
-                                size: (logoWidth * 0.36).clamp(22.0, 52.0),
-                                color: primaryColor),
-                            const SizedBox(width: 8),
+                  child: Builder(
+                    builder: (_) {
+                      final hasLogo = companyLogoBase64 != null &&
+                          companyLogoBase64!.isNotEmpty;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (hasLogo)
+                            Image.memory(
+                              base64Decode(companyLogoBase64!.contains(',')
+                                  ? companyLogoBase64!.split(',').last
+                                  : companyLogoBase64!),
+                              width: logoWidth.clamp(40.0, 220.0),
+                              fit: BoxFit.contain,
+                            )
+                          else
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.business_center_rounded,
+                                    size: (logoWidth * 0.36).clamp(22.0, 52.0),
+                                    color: primaryColor),
+                                const SizedBox(width: 8),
+                                Text(
+                                  companyName?.isNotEmpty == true
+                                      ? companyName!.toUpperCase()
+                                      : 'SUA EMPRESA',
+                                  style: GoogleFonts.outfit(
+                                    fontSize:
+                                        (logoWidth * 0.20).clamp(13.0, 24.0),
+                                    fontWeight: FontWeight.w900,
+                                    color: const Color(0xFF0F172A),
+                                    letterSpacing: 1.4,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          if (hasLogo && companyName?.isNotEmpty == true) ...[
+                            const SizedBox(height: 6),
                             Text(
-                              companyName?.isNotEmpty == true
-                                  ? companyName!.toUpperCase()
-                                  : 'SUA EMPRESA',
+                              companyName!.toUpperCase(),
+                              textAlign: TextAlign.right,
                               style: GoogleFonts.outfit(
-                                fontSize: (logoWidth * 0.20).clamp(13.0, 24.0),
-                                fontWeight: FontWeight.w900,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
                                 color: const Color(0xFF0F172A),
-                                letterSpacing: 1.4,
+                                letterSpacing: 1.1,
                               ),
                             ),
                           ],
-                        ),
+                          if (companyDoc?.isNotEmpty == true &&
+                              companyDoc != '12.345.678/0001-90') ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              'CNPJ: $companyDoc',
+                              textAlign: TextAlign.right,
+                              style: GoogleFonts.inter(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF475569),
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
+                    },
+                  ),
                 ),
 
               // 3.2 HEADLINE / FRASE DE IMPACTO OPCIONAL

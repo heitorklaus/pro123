@@ -225,10 +225,14 @@ class AuthRepository {
       );
 
       final String uid = credential.user!.uid;
+      // Garante propagação do token JWT para o cliente Firestore (essencial no Windows C++ SDK)
+      await credential.user?.getIdToken(true);
+      await _firestore.disableNetwork();
+      await _firestore.enableNetwork();
 
-      // Buscar o perfil completo no Firestore
+      // Buscar o perfil completo no Firestore com retry caso o token ainda esteja propagando
       final DocumentSnapshot<Map<String, dynamic>> doc =
-          await _usersRef.doc(uid).get();
+          await _getUserDocWithAuthRetry(uid);
 
       if (!doc.exists || doc.data() == null) {
         if (UserModel.isMasterEmail(email)) {
@@ -277,10 +281,12 @@ class AuthRepository {
             'Sua conta está inativa ou bloqueada. Entre em contato com o suporte.');
       }
 
-      // Atualizar o timestamp de último login
-      await _usersRef.doc(uid).update({
-        'lastLoginAt': FieldValue.serverTimestamp(),
-      });
+      // Atualizar o timestamp de último login (tolerante a atraso de token no desktop)
+      try {
+        await _usersRef.doc(uid).update({
+          'lastLoginAt': FieldValue.serverTimestamp(),
+        });
+      } catch (_) {}
 
       return user;
     } on FirebaseAuthException catch (e) {
@@ -288,6 +294,26 @@ class AuthRepository {
     } catch (e) {
       throw Exception('Erro ao realizar login: $e');
     }
+  }
+
+  Future<DocumentSnapshot<Map<String, dynamic>>> _getUserDocWithAuthRetry(
+    String uid,
+  ) async {
+    for (int attempt = 0; attempt < 5; attempt++) {
+      try {
+        return await _usersRef.doc(uid).get();
+      } on FirebaseException catch (e) {
+        if (e.code == 'permission-denied' && attempt < 4) {
+          await _firebaseAuth.currentUser?.getIdToken(true);
+          await _firestore.disableNetwork();
+          await _firestore.enableNetwork();
+          await Future.delayed(const Duration(milliseconds: 350));
+          continue;
+        }
+        rethrow;
+      }
+    }
+    return _usersRef.doc(uid).get();
   }
 
   UserModel _buildMasterUser(User firebaseUser) {

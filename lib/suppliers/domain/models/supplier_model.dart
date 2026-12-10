@@ -36,6 +36,11 @@ class SupplierModel {
   final String email;
   final String phone;
   final String? contactPerson; // Nome do Vendedor / Representante
+  final String? whatsapp; // WhatsApp exclusivo para cotações (fallback: phone)
+  final String? quoteSellerName; // Nome do vendedor para saudação e identificação
+  final String? quoteColorEmoji; // Emoji de cor para identificar respostas no WhatsApp
+  final String? quoteGreeting; // Saudação personalizada (ex: "tudo bem?")
+  final bool activeForWhatsappQuote; // Participa do disparo em lote no WhatsApp
   final String? category; // Ramo / Tipo de Fornecimento
   final SupplierStatus status;
 
@@ -69,6 +74,11 @@ class SupplierModel {
     required this.email,
     required this.phone,
     this.contactPerson,
+    this.whatsapp,
+    this.quoteSellerName,
+    this.quoteColorEmoji,
+    this.quoteGreeting,
+    this.activeForWhatsappQuote = false,
     this.category,
     this.status = SupplierStatus.active,
     this.zipCode,
@@ -110,6 +120,11 @@ class SupplierModel {
       'email': email.trim().toLowerCase(),
       'phone': phone.trim(),
       'contactPerson': contactPerson?.trim(),
+      'whatsapp': whatsapp?.trim(),
+      'quoteSellerName': quoteSellerName?.trim(),
+      'quoteColorEmoji': quoteColorEmoji?.trim(),
+      'quoteGreeting': quoteGreeting?.trim(),
+      'activeForWhatsappQuote': activeForWhatsappQuote,
       'category': category?.trim(),
       'status': status.name,
       'zipCode': zipCode?.trim(),
@@ -141,6 +156,11 @@ class SupplierModel {
       email: map['email'] as String? ?? '',
       phone: map['phone'] as String? ?? '',
       contactPerson: map['contactPerson'] as String?,
+      whatsapp: map['whatsapp'] as String?,
+      quoteSellerName: map['quoteSellerName'] as String?,
+      quoteColorEmoji: map['quoteColorEmoji'] as String?,
+      quoteGreeting: map['quoteGreeting'] as String?,
+      activeForWhatsappQuote: map['activeForWhatsappQuote'] as bool? ?? false,
       category: map['category'] as String?,
       status: SupplierStatus.fromString(map['status'] as String?),
       zipCode: map['zipCode'] as String?,
@@ -173,6 +193,11 @@ class SupplierModel {
     String? email,
     String? phone,
     String? contactPerson,
+    String? whatsapp,
+    String? quoteSellerName,
+    String? quoteColorEmoji,
+    String? quoteGreeting,
+    bool? activeForWhatsappQuote,
     String? category,
     SupplierStatus? status,
     String? zipCode,
@@ -201,6 +226,11 @@ class SupplierModel {
       email: email ?? this.email,
       phone: phone ?? this.phone,
       contactPerson: contactPerson ?? this.contactPerson,
+      whatsapp: whatsapp ?? this.whatsapp,
+      quoteSellerName: quoteSellerName ?? this.quoteSellerName,
+      quoteColorEmoji: quoteColorEmoji ?? this.quoteColorEmoji,
+      quoteGreeting: quoteGreeting ?? this.quoteGreeting,
+      activeForWhatsappQuote: activeForWhatsappQuote ?? this.activeForWhatsappQuote,
       category: category ?? this.category,
       status: status ?? this.status,
       zipCode: zipCode ?? this.zipCode,

@@ -9,6 +9,7 @@ import '../../../proposals/data/services/solar_proposal_pdf_service.dart';
 import '../../../proposals/domain/models/proposal_item_model.dart';
 import '../../../proposals/domain/models/proposal_model.dart';
 import '../../data/services/ai_usage_telemetry_service.dart';
+import '../../data/services/company_service.dart';
 import '../../data/services/solar_settings_service.dart';
 import '../../domain/models/solar_settings_model.dart';
 import 'solar_cover_divider_painter.dart';
@@ -99,6 +100,8 @@ class _SolarCoverCustomizerDialogState extends State<SolarCoverCustomizerDialog>
   final Map<String, FocusNode> _customTextFocusNodes = {};
   final Map<int, FocusNode> _badgeFocusNodes = {};
   final ScrollController _inspectorScrollController = ScrollController();
+  final GlobalKey _clientInfoSectionKey = GlobalKey();
+  final GlobalKey _companyInfoSectionKey = GlobalKey();
 
   // Elemento atualmente selecionado/arrastado no canvas
   String? _selectedElementKey;
@@ -368,6 +371,45 @@ class _SolarCoverCustomizerDialogState extends State<SolarCoverCustomizerDialog>
     return fallback;
   }
 
+  Future<void> _openEditCompanyInfoPopup() async {
+    final result = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogCtx) => _EditCompanyInfoDialog(
+        initialName: _current.companyName ?? '',
+        initialDoc: _current.companyDocument ?? '',
+      ),
+    );
+
+    if (result == null || !mounted) return;
+
+    final newName = result['name'] ?? '';
+    final newDoc = result['doc'] ?? '';
+
+    setState(() {
+      _current = _current.copyWith(
+        companyName: newName,
+        companyDocument: newDoc,
+      );
+    });
+
+    try {
+      final existingCompany = await CompanyService.getCompany();
+      if (existingCompany != null) {
+        await CompanyService.saveCompany(
+          existingCompany.copyWith(
+            name: newName,
+            tradeName: newName,
+            document: newDoc,
+          ),
+        );
+      } else {
+        await SolarSettingsService.saveSettings(_current);
+      }
+    } catch (e) {
+      debugPrint('[SolarCoverCustomizer] Erro ao salvar dados da empresa: $e');
+    }
+  }
+
   void _selectAndFocusElement(String elementKey) {
     setState(() => _selectedElementKey = elementKey);
 
@@ -390,6 +432,30 @@ class _SolarCoverCustomizerDialogState extends State<SolarCoverCustomizerDialog>
       if (_tabController.index != 0) {
         _tabController.animateTo(0);
       }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _clientInfoSectionKey.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOut,
+          );
+        }
+      });
+    } else if (elementKey == 'companyInfo') {
+      if (_tabController.index != 0) {
+        _tabController.animateTo(0);
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _companyInfoSectionKey.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOut,
+          );
+        }
+      });
     } else {
       if (_tabController.index != 0) {
         _tabController.animateTo(0);
@@ -463,6 +529,14 @@ class _SolarCoverCustomizerDialogState extends State<SolarCoverCustomizerDialog>
         coverClientInfoColor: '#0F172A',
         coverClientInfoSecondaryColor: '#475569',
         coverShowClientInfo: true,
+        // Dados da Empresa (Nome Fantasia & CNPJ):
+        coverCompanyInfoPositionX: 0.58,
+        coverCompanyInfoPositionY: 0.90,
+        coverCompanyInfoWidth: 240.0,
+        coverCompanyInfoFontSize: 9.0,
+        coverCompanyInfoColor: '#0F172A',
+        coverCompanyInfoSecondaryColor: '#475569',
+        coverShowCompanyInfo: true,
         // Logo:
         coverShowLogo: true,
         coverLogoPositionX:
@@ -1707,6 +1781,7 @@ class _SolarCoverCustomizerDialogState extends State<SolarCoverCustomizerDialog>
                                     _current.companyName!.isNotEmpty)
                                 ? _current.companyName!
                                 : 'SUA EMPRESA SOLAR',
+                            companyDoc: _current.companyDocument,
                             companyPhone: (_current.companyPhone != null &&
                                     _current.companyPhone!.isNotEmpty)
                                 ? _current.companyPhone!
@@ -2067,6 +2142,9 @@ class _SolarCoverCustomizerDialogState extends State<SolarCoverCustomizerDialog>
                                 });
                               },
                             ),
+
+                          // Bloco 5: Dados da Empresa (Nome Fantasia & CNPJ)
+                          ..._buildModernCompanyInfo(canvasW, canvasH, scale),
                         ] else ...[
                           // ── Capa Modern Renderizada em tempo real ──
                           // 1. Imagem de Fundo (mantém a foto escolhida na galeria ou upload)
@@ -2279,6 +2357,9 @@ class _SolarCoverCustomizerDialogState extends State<SolarCoverCustomizerDialog>
 
                           // 7. Dados do Cliente, CPF/CNPJ e Geração (Arrastável, Redimensionável e Cores Editáveis)
                           ..._buildModernClientInfo(canvasW, canvasH, scale),
+
+                          // 8. Dados da Empresa (Nome Fantasia & CNPJ - Bloco Independente)
+                          ..._buildModernCompanyInfo(canvasW, canvasH, scale),
                         ],
 
                         // ── 2. LOGOMARCA (COMUM AOS DOIS ESTILOS) ──
@@ -2833,6 +2914,102 @@ class _SolarCoverCustomizerDialogState extends State<SolarCoverCustomizerDialog>
             _current = _current.copyWith(
               coverClientInfoPositionX: newX.clamp(-0.5, 1.5),
               coverClientInfoPositionY: newY.clamp(-0.5, 1.5),
+            );
+          });
+        },
+      ),
+    ];
+  }
+
+  List<Widget> _buildModernCompanyInfo(
+      double canvasW, double canvasH, double scale) {
+    if (!_current.coverShowCompanyInfo) return const [];
+
+    final compLeft = (_current.coverCompanyInfoPositionX * canvasW)
+        .clamp(0.0, canvasW - 50.0);
+    final compTop = (_current.coverCompanyInfoPositionY * canvasH)
+        .clamp(0.0, canvasH - 30.0);
+    final compW =
+        (_current.coverCompanyInfoWidth * scale).clamp(100.0, canvasW);
+    final compH = 38.0 * scale;
+
+    final displayName =
+        (_current.companyName != null && _current.companyName!.isNotEmpty)
+            ? _current.companyName!.toUpperCase()
+            : 'NOME FANTASIA DA EMPRESA';
+    final displayDoc = (_current.companyDocument != null &&
+            _current.companyDocument!.isNotEmpty)
+        ? 'CNPJ: ${_current.companyDocument}'
+        : 'CNPJ: 00.000.000/0001-00';
+
+    return [
+      Positioned(
+        left: compLeft,
+        top: compTop,
+        child: IgnorePointer(
+          child: SizedBox(
+            width: compW,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  displayName,
+                  style: getCoverTextStyle(
+                    fontFamily: _current.coverRightBlockFont,
+                    fontSize: _current.coverCompanyInfoFontSize * scale,
+                    fontWeight: FontWeight.w800,
+                    color: Color(_current.coverCompanyInfoColorValue),
+                    letterSpacing: 0.4,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                SizedBox(height: 2 * scale),
+                Text(
+                  displayDoc,
+                  style: getCoverTextStyle(
+                    fontFamily: _current.coverRightBlockFont,
+                    fontSize:
+                        (_current.coverCompanyInfoFontSize * 0.88) * scale,
+                    fontWeight: FontWeight.w600,
+                    color: Color(_current.coverCompanyInfoSecondaryColorValue),
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      _buildDraggableHandle(
+        elementKey: 'companyInfo',
+        label: '🏢 Nome Fantasia & CNPJ',
+        left: compLeft,
+        top: compTop,
+        width: compW,
+        height: compH,
+        onDelete: () => setState(
+            () => _current = _current.copyWith(coverShowCompanyInfo: false)),
+        onResizeWidth: (dw) {
+          setState(() {
+            final currentPx = _current.coverCompanyInfoWidth * scale;
+            final newWidth = (currentPx + dw) / scale;
+            _current = _current.copyWith(
+              coverCompanyInfoWidth: newWidth.clamp(100.0, 500.0),
+            );
+          });
+        },
+        onDrag: (dx, dy) {
+          setState(() {
+            final newX =
+                ((_current.coverCompanyInfoPositionX * canvasW) + dx) / canvasW;
+            final newY =
+                ((_current.coverCompanyInfoPositionY * canvasH) + dy) / canvasH;
+            _current = _current.copyWith(
+              coverCompanyInfoPositionX: newX.clamp(-0.5, 1.5),
+              coverCompanyInfoPositionY: newY.clamp(-0.5, 1.5),
             );
           });
         },
@@ -4745,15 +4922,31 @@ class _SolarCoverCustomizerDialogState extends State<SolarCoverCustomizerDialog>
           const SizedBox(height: 16),
 
           // ── 5. SEÇÃO: DADOS DO CLIENTE & CPF/CNPJ ───────────────────────────────
-          _panelSectionTitle(
-            'Dados do Cliente & CPF/CNPJ',
-            'Posição, cores e dimensões dos dados do cliente e geração na capa',
-            onDelete: _current.coverShowClientInfo
-                ? () => setState(() =>
-                    _current = _current.copyWith(coverShowClientInfo: false))
+          Container(
+            key: _clientInfoSectionKey,
+            padding: _selectedElementKey == 'clientInfo'
+                ? const EdgeInsets.all(10)
+                : EdgeInsets.zero,
+            decoration: _selectedElementKey == 'clientInfo'
+                ? BoxDecoration(
+                    color: const Color(0xFF0284C7).withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                        color: const Color(0xFF38BDF8), width: 1.2),
+                  )
                 : null,
-            deleteTooltip: 'Ocultar Dados do Cliente',
-          ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _panelSectionTitle(
+                  'Dados do Cliente & CPF/CNPJ',
+                  'Posição, cores e dimensões dos dados do cliente e geração na capa',
+                  onDelete: _current.coverShowClientInfo
+                      ? () => setState(() => _current =
+                          _current.copyWith(coverShowClientInfo: false))
+                      : null,
+                  deleteTooltip: 'Ocultar Dados do Cliente',
+                ),
           const SizedBox(height: 12),
           if (!_current.coverShowClientInfo)
             _buildHiddenElementBanner(
@@ -4870,6 +5063,186 @@ class _SolarCoverCustomizerDialogState extends State<SolarCoverCustomizerDialog>
               ),
             ),
           ],
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 24),
+          const Divider(color: Color(0xFF334155)),
+          const SizedBox(height: 16),
+
+          // ── 6. SEÇÃO: DADOS DA EMPRESA (NOME FANTASIA & CNPJ) ───────────────────
+          Container(
+            key: _companyInfoSectionKey,
+            padding: _selectedElementKey == 'companyInfo'
+                ? const EdgeInsets.all(10)
+                : EdgeInsets.zero,
+            decoration: _selectedElementKey == 'companyInfo'
+                ? BoxDecoration(
+                    color: const Color(0xFF0284C7).withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                        color: const Color(0xFF38BDF8), width: 1.2),
+                  )
+                : null,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _panelSectionTitle(
+                  'Nome Fantasia & CNPJ da Empresa',
+                  'Bloco independente na capa com cor e tamanho editáveis',
+                  onDelete: _current.coverShowCompanyInfo
+                      ? () => setState(() => _current =
+                          _current.copyWith(coverShowCompanyInfo: false))
+                      : null,
+                  deleteTooltip: 'Ocultar Nome Fantasia & CNPJ',
+                ),
+                const SizedBox(height: 12),
+                if (!_current.coverShowCompanyInfo)
+                  _buildHiddenElementBanner(
+                    'Nome Fantasia & CNPJ da Empresa',
+                    () => setState(() => _current =
+                        _current.copyWith(coverShowCompanyInfo: true)),
+                  )
+                else ...[
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _openEditCompanyInfoPopup,
+                      icon: const Icon(Icons.edit_rounded, size: 15),
+                      label: Text(
+                        'Alterar Nome Fantasia',
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0284C7),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Cor Principal (Nome Fantasia):',
+                    style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFFCBD5E1)),
+                  ),
+                  const SizedBox(height: 6),
+                  _buildColorChipsRow(
+                    selectedHex: _current.coverCompanyInfoColor,
+                    onSelect: (c) => setState(() => _current =
+                        _current.copyWith(coverCompanyInfoColor: c)),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Cor Secundária (CNPJ):',
+                    style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFFCBD5E1)),
+                  ),
+                  const SizedBox(height: 6),
+                  _buildColorChipsRow(
+                    selectedHex: _current.coverCompanyInfoSecondaryColor,
+                    onSelect: (c) => setState(() => _current =
+                        _current.copyWith(coverCompanyInfoSecondaryColor: c)),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Tamanho da Fonte:',
+                        style: GoogleFonts.inter(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFFCBD5E1)),
+                      ),
+                      Text(
+                        '${_current.coverCompanyInfoFontSize.toStringAsFixed(1)} pt',
+                        style: GoogleFonts.inter(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: const Color(0xFF38BDF8)),
+                      ),
+                    ],
+                  ),
+                  SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      activeTrackColor: const Color(0xFF0284C7),
+                      inactiveTrackColor: const Color(0xFF334155),
+                      thumbColor: const Color(0xFF38BDF8),
+                      overlayColor:
+                          const Color(0xFF38BDF8).withValues(alpha: 0.2),
+                      trackHeight: 4,
+                    ),
+                    child: Slider(
+                      value: _current.coverCompanyInfoFontSize.clamp(6.0, 18.0),
+                      min: 6.0,
+                      max: 18.0,
+                      divisions: 24,
+                      onChanged: (val) {
+                        setState(() {
+                          _current =
+                              _current.copyWith(coverCompanyInfoFontSize: val);
+                        });
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Largura da Caixa:',
+                        style: GoogleFonts.inter(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFFCBD5E1)),
+                      ),
+                      Text(
+                        '${_current.coverCompanyInfoWidth.toInt()} pt',
+                        style: GoogleFonts.inter(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: const Color(0xFF38BDF8)),
+                      ),
+                    ],
+                  ),
+                  SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      activeTrackColor: const Color(0xFF0284C7),
+                      inactiveTrackColor: const Color(0xFF334155),
+                      thumbColor: const Color(0xFF38BDF8),
+                      overlayColor:
+                          const Color(0xFF38BDF8).withValues(alpha: 0.2),
+                      trackHeight: 4,
+                    ),
+                    child: Slider(
+                      value: _current.coverCompanyInfoWidth.clamp(120.0, 500.0),
+                      min: 120.0,
+                      max: 500.0,
+                      divisions: 38,
+                      onChanged: (val) {
+                        setState(() {
+                          _current =
+                              _current.copyWith(coverCompanyInfoWidth: val);
+                        });
+                      },
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -6185,6 +6558,175 @@ class _SolarCoverCustomizerDialogState extends State<SolarCoverCustomizerDialog>
           ),
         ],
       ),
+    );
+  }
+}
+
+class _EditCompanyInfoDialog extends StatefulWidget {
+  final String initialName;
+  final String initialDoc;
+
+  const _EditCompanyInfoDialog({
+    required this.initialName,
+    required this.initialDoc,
+  });
+
+  @override
+  State<_EditCompanyInfoDialog> createState() => _EditCompanyInfoDialogState();
+}
+
+class _EditCompanyInfoDialogState extends State<_EditCompanyInfoDialog> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _docCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.initialName);
+    _docCtrl = TextEditingController(text: widget.initialDoc);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _docCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: const Color(0xFF0F172A),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Color(0xFF334155)),
+      ),
+      title: Row(
+        children: [
+          const Icon(Icons.business_rounded,
+              color: Color(0xFF38BDF8), size: 20),
+          const SizedBox(width: 8),
+          Text(
+            'Alterar Nome Fantasia e CNPJ',
+            style: GoogleFonts.inter(
+              color: Colors.white,
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Nome Fantasia',
+              style: GoogleFonts.inter(
+                color: const Color(0xFFCBD5E1),
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _nameCtrl,
+              autofocus: true,
+              style: GoogleFonts.inter(color: Colors.white, fontSize: 13),
+              decoration: InputDecoration(
+                hintText: 'Ex: Solar Prime Energia',
+                hintStyle: GoogleFonts.inter(
+                    color: const Color(0xFF64748B), fontSize: 13),
+                filled: true,
+                fillColor: const Color(0xFF1E293B),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: Color(0xFF334155)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: Color(0xFF334155)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: Color(0xFF38BDF8)),
+                ),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'CNPJ',
+              style: GoogleFonts.inter(
+                color: const Color(0xFFCBD5E1),
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _docCtrl,
+              style: GoogleFonts.inter(color: Colors.white, fontSize: 13),
+              decoration: InputDecoration(
+                hintText: '00.000.000/0001-00',
+                hintStyle: GoogleFonts.inter(
+                    color: const Color(0xFF64748B), fontSize: 13),
+                filled: true,
+                fillColor: const Color(0xFF1E293B),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: Color(0xFF334155)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: Color(0xFF334155)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: Color(0xFF38BDF8)),
+                ),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(
+            'Cancelar',
+            style: GoogleFonts.inter(
+              color: const Color(0xFF94A3B8),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        ElevatedButton.icon(
+          onPressed: () {
+            Navigator.of(context).pop({
+              'name': _nameCtrl.text.trim(),
+              'doc': _docCtrl.text.trim(),
+            });
+          },
+          icon: const Icon(Icons.check_rounded, size: 16),
+          label: Text(
+            'Salvar',
+            style: GoogleFonts.inter(fontWeight: FontWeight.bold),
+          ),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF0284C7),
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

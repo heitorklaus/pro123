@@ -61,7 +61,7 @@ class SuperAdminProfitAlertDialog extends StatelessWidget {
       final List<_AlertUserUsage> alerts = [];
       for (final doc in usersSnap.docs) {
         final u = UserModel.fromMap(doc.data(), doc.id);
-        if (u.isSuperAdmin) continue;
+        if (u.isSuperAdmin || PlanCostPolicy.isUnlimitedTier(u.aiPlanTier)) continue;
         if (!u.isAdmin && u.companyId != null && u.companyId != u.uid) continue;
 
         final cid = u.effectiveCompanyId;
