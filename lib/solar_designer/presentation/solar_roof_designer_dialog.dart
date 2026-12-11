@@ -215,6 +215,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
   int _activeSectionIndex = 0;
   final Map<String, AiRoofBlueprintResult> _aiBlueprintsByGroupId = {};
   bool get _isActiveSectionAiLocked =>
+      !_isSectionFinalized &&
       _activeSectionIndex >= 0 &&
       _activeSectionIndex < _sections.length &&
       _sections[_activeSectionIndex].isAiGenerated;
@@ -4255,15 +4256,49 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
   // ── Ferramenta Isolada: I.A. Telhado (Planta Baixa 2D Editável) ───────────
   void _startOrRunAiBlueprintTool() {
     if (_isRunningAiBlueprint) return;
-    if (_isRoofClosed && _roofVertices.length >= 3) {
+    final activeSec = (_activeSectionIndex >= 0 && _activeSectionIndex < _sections.length)
+        ? _sections[_activeSectionIndex]
+        : null;
+    final isObstacleSelected = activeSec?.isBuildingObstacle ?? false;
+
+    // Só analisa o polígono atual se houver um telhado (não edificação) ativamente selecionado
+    if (!_isSectionFinalized &&
+        !isObstacleSelected &&
+        _isRoofClosed &&
+        _roofVertices.length >= 3) {
       _runAiRoofBlueprintAnalysis();
       return;
     }
+
+    _syncCurrentSection();
     setState(() {
+      // Se nenhuma seção estava selecionada, ou a seção atual é uma edificação/já está fechada,
+      // cria uma nova seção de telhado limpa para não sobrescrever a edificação.
+      if (activeSec == null || isObstacleSelected || activeSec.isClosed || _isSectionFinalized) {
+        final newIndex = _sections.length;
+        final roofCount = _sections.where((s) => !s.isBuildingObstacle).length + 1;
+        final color = _sectionPalette[newIndex % _sectionPalette.length];
+        _sections.add(
+          RoofSection(
+            id: '${newIndex + 1}',
+            name: 'Telhado $roofCount',
+            vertices: [],
+            isClosed: false,
+            modules: [],
+            moduleSpec: _selectedModule,
+            orientation: _orientation,
+            rotationDegrees: 0.0,
+            setbackMeters: _setbackMeters,
+            themeColor: color,
+          ),
+        );
+        _activeSectionIndex = newIndex;
+      }
+      _isSectionFinalized = false;
       _isAiBlueprintDrawMode = true;
-      _roofVertices.clear();
+      _roofVertices = [];
       _isRoofClosed = false;
-      _modules.clear();
+      _modules = [];
       _toolMode = DesignerToolMode.drawRoof;
     });
     ScaffoldMessenger.of(context).showSnackBar(

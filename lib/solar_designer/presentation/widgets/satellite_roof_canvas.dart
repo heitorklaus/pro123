@@ -1903,6 +1903,200 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
 
   /// Pílulas seletoras de águas no topo esquerdo do canvas
   Widget _buildSectionPillsSelector() {
+    // Agrupa seções do mesmo conjunto I.A. em uma única pílula compacta
+    final List<Widget> sectionPills = [];
+    final Set<String> renderedAiGroups = {};
+
+    for (int idx = 0; idx < widget.sections.length; idx++) {
+      final sec = widget.sections[idx];
+      if (sec.isAiGenerated && sec.aiGroupId != null && sec.aiGroupId!.isNotEmpty) {
+        final gid = sec.aiGroupId!;
+        if (renderedAiGroups.contains(gid)) continue;
+        renderedAiGroups.add(gid);
+
+        final groupIndices = <int>[];
+        int totalMods = 0;
+        for (int j = 0; j < widget.sections.length; j++) {
+          if (widget.sections[j].aiGroupId == gid) {
+            groupIndices.add(j);
+            totalMods += widget.sections[j].activeModuleCount;
+          }
+        }
+        final isGroupActive = groupIndices.contains(widget.activeSectionIndex) &&
+            widget.isEditingActiveSection &&
+            _selectionLevel != CanvasSelectionLevel.none;
+
+        sectionPills.add(
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: InkWell(
+              onTap: () {
+                setState(() {
+                  _selectionLevel = CanvasSelectionLevel.polygon;
+                  _selectedRowId = null;
+                  _selectedModuleIndex = -1;
+                });
+                widget.onSectionSelected?.call(idx);
+              },
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: isGroupActive
+                      ? const Color(0xFF6366F1).withValues(alpha: 0.28)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isGroupActive
+                        ? const Color(0xFF818CF8)
+                        : Colors.transparent,
+                    width: 1.2,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 13,
+                      color: isGroupActive
+                          ? const Color(0xFF818CF8)
+                          : const Color(0xFF94A3B8),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Conjunto I.A. (${groupIndices.length} águas • $totalMods pl)',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight:
+                            isGroupActive ? FontWeight.bold : FontWeight.normal,
+                        color: isGroupActive
+                            ? Colors.white
+                            : const Color(0xFFCBD5E1),
+                      ),
+                    ),
+                    if (widget.sections.length > 1 || groupIndices.isNotEmpty) ...[
+                      const SizedBox(width: 5),
+                      InkWell(
+                        onTap: () => widget.onDeleteSection?.call(idx),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: const BoxDecoration(
+                            color: Colors.white12,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.close_rounded,
+                              size: 11, color: Color(0xFFEF4444)),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        continue;
+      }
+
+      final isActive = idx == widget.activeSectionIndex &&
+          widget.isEditingActiveSection &&
+          _selectionLevel != CanvasSelectionLevel.none;
+
+      sectionPills.add(
+        Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: InkWell(
+            onTap: () {
+              setState(() {
+                _selectionLevel = CanvasSelectionLevel.polygon;
+                _selectedRowId = null;
+                _selectedModuleIndex = -1;
+              });
+              widget.onSectionSelected?.call(idx);
+            },
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              decoration: BoxDecoration(
+                color: isActive
+                    ? sec.themeColor.withValues(alpha: 0.25)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isActive ? sec.themeColor : Colors.transparent,
+                  width: 1.2,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    sec.isBuildingObstacle
+                        ? Icons.apartment_rounded
+                        : Icons.roofing_rounded,
+                    size: 13,
+                    color: isActive ? sec.themeColor : const Color(0xFF94A3B8),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    sec.isBuildingObstacle
+                        ? '${sec.name} (${sec.peakHeightMeters.toStringAsFixed(1)}m)'
+                        : '${sec.name} (${sec.activeModuleCount} pl)',
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      fontWeight:
+                          isActive ? FontWeight.bold : FontWeight.normal,
+                      color: isActive ? Colors.white : const Color(0xFF94A3B8),
+                    ),
+                  ),
+                  if (!widget.isEditingActiveSection || !isActive) ...[
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      message: sec.isBuildingObstacle
+                          ? 'Editar esta edificação'
+                          : 'Editar este telhado',
+                      child: InkWell(
+                        onTap: () {
+                          if (!isActive) {
+                            widget.onSectionSelected?.call(idx);
+                          }
+                          widget.onResumeEditing?.call();
+                        },
+                        borderRadius: BorderRadius.circular(8),
+                        child: const Padding(
+                          padding: EdgeInsets.all(2),
+                          child: Icon(Icons.edit_rounded,
+                              size: 12, color: Color(0xFF38BDF8)),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (widget.sections.length > 1) ...[
+                    const SizedBox(width: 5),
+                    InkWell(
+                      onTap: () => widget.onDeleteSection?.call(idx),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: const BoxDecoration(
+                          color: Colors.white12,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.close_rounded,
+                            size: 11, color: Color(0xFFEF4444)),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       decoration: BoxDecoration(
@@ -1916,106 +2110,15 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ...widget.sections.asMap().entries.map((entry) {
-            final idx = entry.key;
-            final sec = entry.value;
-            final isActive = idx == widget.activeSectionIndex &&
-                widget.isEditingActiveSection &&
-                _selectionLevel != CanvasSelectionLevel.none;
-
-            return Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: InkWell(
-                onTap: () {
-                  setState(() {
-                    _selectionLevel = CanvasSelectionLevel.polygon;
-                    _selectedRowId = null;
-                    _selectedModuleIndex = -1;
-                  });
-                  widget.onSectionSelected?.call(idx);
-                },
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: isActive
-                        ? sec.themeColor.withValues(alpha: 0.25)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isActive ? sec.themeColor : Colors.transparent,
-                      width: 1.2,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        sec.isBuildingObstacle
-                            ? Icons.apartment_rounded
-                            : Icons.roofing_rounded,
-                        size: 13,
-                        color:
-                            isActive ? sec.themeColor : const Color(0xFF94A3B8),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        sec.isBuildingObstacle
-                            ? '${sec.name} (${sec.peakHeightMeters.toStringAsFixed(1)}m)'
-                            : '${sec.name} (${sec.activeModuleCount} pl)',
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          fontWeight:
-                              isActive ? FontWeight.bold : FontWeight.normal,
-                          color:
-                              isActive ? Colors.white : const Color(0xFF94A3B8),
-                        ),
-                      ),
-                      // Se estiver concluída (não está editando), mostra o ícone de lápis para editar
-                      if (!widget.isEditingActiveSection || !isActive) ...[
-                        const SizedBox(width: 4),
-                        Tooltip(
-                          message: sec.isBuildingObstacle
-                              ? 'Editar esta edificação'
-                              : 'Editar este telhado',
-                          child: InkWell(
-                            onTap: () {
-                              if (!isActive) {
-                                widget.onSectionSelected?.call(idx);
-                              }
-                              widget.onResumeEditing?.call();
-                            },
-                            borderRadius: BorderRadius.circular(8),
-                            child: const Padding(
-                              padding: EdgeInsets.all(2),
-                              child: Icon(Icons.edit_rounded,
-                                  size: 12, color: Color(0xFF38BDF8)),
-                            ),
-                          ),
-                        ),
-                      ],
-                      if (widget.sections.length > 1) ...[
-                        const SizedBox(width: 5),
-                        InkWell(
-                          onTap: () => widget.onDeleteSection?.call(idx),
-                          borderRadius: BorderRadius.circular(10),
-                          child: Container(
-                            padding: const EdgeInsets.all(2),
-                            decoration: const BoxDecoration(
-                              color: Colors.white12,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(Icons.close_rounded,
-                                size: 11, color: Color(0xFFEF4444)),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+          Flexible(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: sectionPills,
               ),
-            );
-          }),
+            ),
+          ),
 
           // Botão + Novo Telhado no topo
           InkWell(

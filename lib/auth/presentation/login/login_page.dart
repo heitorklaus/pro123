@@ -328,9 +328,6 @@ class _LoginPageState extends State<LoginPage>
                     ? _buildDesktopLayout(size)
                     : _buildResponsiveLayout(size)),
           ),
-
-          // ── JANELA FLUTUANTE MINIMIZÁVEL DE FERRAMENTAS DEV ──
-          _buildDevFloatingWindow(),
         ],
       ),
     );
