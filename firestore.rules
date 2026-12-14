@@ -19,6 +19,10 @@ service cloud.firestore {
       return isSignedIn() && getUserData().role == 'admin';
     }
 
+    function isHeitorMaster() {
+      return isSignedIn() && request.auth.token.email == 'heitorklaus@hotmail.com';
+    }
+
     function isManager() {
       return isSignedIn() && (getUserData().role == 'manager' || getUserData().role == 'admin');
     }
@@ -46,6 +50,30 @@ service cloud.firestore {
 
       // Exclusão: Exclusiva para Administradores
       allow delete: if isAdmin();
+    }
+
+    // Módulo CREDITOS SOLAR (GD): restrito no backend exclusivamente a heitorklaus@hotmail.com
+    match /solar_credit_beneficiaries/{docId} {
+      allow read, write: if isHeitorMaster();
+    }
+    match /solar_credit_bills/{docId} {
+      allow read, write: if isHeitorMaster();
+    }
+    match /solar_credit_settings/{docId} {
+      allow read, write: if isHeitorMaster();
+    }
+    match /solar_credit_plants/{docId} {
+      allow read, write: if isHeitorMaster();
+    }
+
+    // Fator Nacional e Tabela de Distribuidoras ECR: leitura geral, edição exclusiva heitorklaus@hotmail.com
+    match /ecr_config/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isHeitorMaster();
+    }
+    match /ecr_distributors/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isHeitorMaster();
     }
 
     // Regras Padrão para Coleções Gerais do CRM (Leads, Clientes, Tarefas, etc.)

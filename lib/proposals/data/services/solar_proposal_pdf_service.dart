@@ -408,15 +408,49 @@ class SolarProposalPdfService {
         compQty = int.tryParse(qtyMatch.group(1)!) ?? 1;
       }
 
-      if (lowerName.contains('modulo') ||
+      final isExcludedNonModule = lowerName.contains('kit telhado') ||
+          lowerName.contains('estrutura') ||
+          lowerName.contains('trilho') ||
+          lowerName.contains('grampo') ||
+          lowerName.contains('gancho') ||
+          lowerName.contains('suporte') ||
+          lowerName.contains('rsd') ||
+          lowerName.contains('desligamento') ||
+          lowerName.contains('comunicacao') ||
+          lowerName.contains('comunicação') ||
+          lowerName.contains('datalogger') ||
+          lowerName.contains('otimizador') ||
+          lowerName.contains('string box') ||
+          lowerName.contains('cabo') ||
+          lowerName.contains('conector') ||
+          lowerName.contains('mc4') ||
+          lowerName.contains('capacidade para');
+
+      final matchW =
+          RegExp(r'(\d{3,4})\s*(?:w|watts|wp)\b', caseSensitive: false)
+              .firstMatch(comp);
+      final hasPvTech = lowerName.contains('bifacial') ||
+          lowerName.contains('monofacial') ||
+          lowerName.contains('n-type') ||
+          lowerName.contains('topcon') ||
+          lowerName.contains('perc') ||
+          lowerName.contains('half-cell') ||
+          lowerName.contains('half cell') ||
+          lowerName.contains('fotovoltaico') ||
+          lowerName.contains('modulo solar') ||
+          lowerName.contains('módulo solar') ||
+          lowerName.contains('placa solar') ||
+          lowerName.contains('painel solar');
+      final hasModuleWord = lowerName.contains('modulo') ||
           lowerName.contains('módulo') ||
           lowerName.contains('placa') ||
-          lowerName.contains('painel') ||
-          lowerName.contains('bifacial')) {
+          lowerName.contains('painel');
+
+      if (!isExcludedNonModule &&
+          !lowerName.contains('inversor') &&
+          !lowerName.contains('microinversor') &&
+          (hasPvTech || (matchW != null && (hasModuleWord || lowerName.contains('solar'))))) {
         modulesCount += compQty;
-        final matchW =
-            RegExp(r'(\d{3,4})\s*(?:w|watts|wp)\b', caseSensitive: false)
-                .firstMatch(comp);
         if (matchW != null) {
           moduleWatts = int.tryParse(matchW.group(1)!) ?? 620;
         }
@@ -5412,7 +5446,10 @@ class SolarProposalPdfService {
       connectionTypeOverride: proposal.connectionType,
       availabilityKwhOverride: proposal.availabilityKwh,
       publicLightingOverride: proposal.publicLightingValueRs,
+      ecrEnabled: proposal.isEcrActive,
+      ecrPerKwh: proposal.ecrValuePerKwh ?? 0.0,
     );
+    final totalEcrCost = yearlyData.fold(0.0, (prev, item) => prev + (item.ecrCost * 12));
 
     final rows21 = yearlyData.take(21).toList();
     final startYear =
@@ -5636,7 +5673,12 @@ class SolarProposalPdfService {
                                 _buildParamRow('Geração diária',
                                     '${generationDaily.toStringAsFixed(2).replaceAll('.', ',')} kWh'),
                                 _buildParamRow('Injeção diária',
-                                    '${dailyInjection.toStringAsFixed(2).replaceAll('.', ',')} kWh',
+                                    '${dailyInjection.toStringAsFixed(2).replaceAll('.', ',')} kWh'),
+                                _buildParamRow(
+                                    proposal.isEcrActive ? 'ECR (estimado)' : 'Encargo ECR',
+                                    proposal.isEcrActive
+                                        ? 'R\$ ${(proposal.ecrValuePerKwh ?? 0.0).toStringAsFixed(4).replaceAll('.', ',')}/kWh'
+                                        : 'Valores não consideram o ECR',
                                     isLast: true),
                               ],
                             ),
@@ -5753,6 +5795,16 @@ class SolarProposalPdfService {
                                 color: const PdfColor.fromInt(0xFF15803D),
                               ),
                             ),
+                            if (proposal.isEcrActive && totalEcrCost > 0) ...[
+                              pw.SizedBox(height: 2),
+                              pw.Text(
+                                'Inclui ECR (estimado): ${_currencyFormat.format(totalEcrCost)}',
+                                style: const pw.TextStyle(
+                                  fontSize: 6.2,
+                                  color: PdfColor.fromInt(0xFF15803D),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -5810,7 +5862,7 @@ class SolarProposalPdfService {
                   child: pw.Row(
                     children: [
                       pw.Expanded(
-                        flex: 18,
+                        flex: (proposal.isEcrActive && proposal.showProjectionWithoutEcr) ? 14 : 18,
                         child: pw.Text(
                           'ANO',
                           textAlign: pw.TextAlign.center,
@@ -5821,20 +5873,46 @@ class SolarProposalPdfService {
                           ),
                         ),
                       ),
-                      pw.Expanded(
-                        flex: 54,
-                        child: pw.Text(
-                          'COM SOLAR (VARIAÇÃO)',
-                          textAlign: pw.TextAlign.center,
-                          style: pw.TextStyle(
-                            color: PdfColors.white,
-                            fontSize: 7.2,
-                            fontWeight: pw.FontWeight.bold,
+                      if (proposal.isEcrActive && proposal.showProjectionWithoutEcr) ...[
+                        pw.Expanded(
+                          flex: 31,
+                          child: pw.Text(
+                            'COM SOLAR ANTES ECR',
+                            textAlign: pw.TextAlign.center,
+                            style: pw.TextStyle(
+                              color: PdfColors.white,
+                              fontSize: 6.8,
+                              fontWeight: pw.FontWeight.bold,
+                            ),
                           ),
                         ),
-                      ),
+                        pw.Expanded(
+                          flex: 31,
+                          child: pw.Text(
+                            'COM SOLAR COM ECR',
+                            textAlign: pw.TextAlign.center,
+                            style: pw.TextStyle(
+                              color: PdfColors.white,
+                              fontSize: 6.8,
+                              fontWeight: pw.FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ] else
+                        pw.Expanded(
+                          flex: 54,
+                          child: pw.Text(
+                            'COM SOLAR (VARIAÇÃO)',
+                            textAlign: pw.TextAlign.center,
+                            style: pw.TextStyle(
+                              color: PdfColors.white,
+                              fontSize: 7.2,
+                              fontWeight: pw.FontWeight.bold,
+                            ),
+                          ),
+                        ),
                       pw.Expanded(
-                        flex: 28,
+                        flex: (proposal.isEcrActive && proposal.showProjectionWithoutEcr) ? 24 : 28,
                         child: pw.Text(
                           'SEM SOLAR',
                           textAlign: pw.TextAlign.center,
@@ -5865,7 +5943,7 @@ class SolarProposalPdfService {
                     child: pw.Row(
                       children: [
                         pw.Expanded(
-                          flex: 18,
+                          flex: (proposal.isEcrActive && proposal.showProjectionWithoutEcr) ? 14 : 18,
                           child: pw.Container(
                             padding:
                                 const pw.EdgeInsets.symmetric(vertical: 3.1),
@@ -5883,27 +5961,67 @@ class SolarProposalPdfService {
                             ),
                           ),
                         ),
-                        pw.Expanded(
-                          flex: 54,
-                          child: pw.Container(
-                            padding: const pw.EdgeInsets.symmetric(
-                                vertical: 3.1, horizontal: 4),
-                            color: idx.isEven
-                                ? const PdfColor.fromInt(0xFFE2F5EA)
-                                : const PdfColor.fromInt(0xFFEDF9F2),
-                            child: pw.Text(
-                              '${_currencyFormat.format(rows21[idx].withSolarMin)} a ${_currencyFormat.format(rows21[idx].withSolarMax)}',
-                              textAlign: pw.TextAlign.center,
-                              style: pw.TextStyle(
-                                fontSize: 7.5,
-                                color: const PdfColor.fromInt(0xFF15803D),
-                                fontWeight: pw.FontWeight.bold,
+                        if (proposal.isEcrActive && proposal.showProjectionWithoutEcr) ...[
+                          pw.Expanded(
+                            flex: 31,
+                            child: pw.Container(
+                              padding: const pw.EdgeInsets.symmetric(
+                                  vertical: 3.1, horizontal: 3),
+                              color: idx.isEven
+                                  ? const PdfColor.fromInt(0xFFE2F5EA)
+                                  : const PdfColor.fromInt(0xFFEDF9F2),
+                              child: pw.Text(
+                                '${_currencyFormat.format(rows21[idx].withSolarMinWithoutEcr)} a ${_currencyFormat.format(rows21[idx].withSolarMaxWithoutEcr)}',
+                                textAlign: pw.TextAlign.center,
+                                style: pw.TextStyle(
+                                  fontSize: 6.9,
+                                  color: const PdfColor.fromInt(0xFF15803D),
+                                  fontWeight: pw.FontWeight.bold,
+                                ),
                               ),
                             ),
                           ),
-                        ),
+                          pw.Expanded(
+                            flex: 31,
+                            child: pw.Container(
+                              padding: const pw.EdgeInsets.symmetric(
+                                  vertical: 3.1, horizontal: 3),
+                              color: idx.isEven
+                                  ? const PdfColor.fromInt(0xFFE0E7FF)
+                                  : const PdfColor.fromInt(0xFFEEF2FF),
+                              child: pw.Text(
+                                '${_currencyFormat.format(rows21[idx].withSolarMin)} a ${_currencyFormat.format(rows21[idx].withSolarMax)}',
+                                textAlign: pw.TextAlign.center,
+                                style: pw.TextStyle(
+                                  fontSize: 6.9,
+                                  color: const PdfColor.fromInt(0xFF3730A3),
+                                  fontWeight: pw.FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ] else
+                          pw.Expanded(
+                            flex: 54,
+                            child: pw.Container(
+                              padding: const pw.EdgeInsets.symmetric(
+                                  vertical: 3.1, horizontal: 4),
+                              color: idx.isEven
+                                  ? const PdfColor.fromInt(0xFFE2F5EA)
+                                  : const PdfColor.fromInt(0xFFEDF9F2),
+                              child: pw.Text(
+                                '${_currencyFormat.format(rows21[idx].withSolarMin)} a ${_currencyFormat.format(rows21[idx].withSolarMax)}',
+                                textAlign: pw.TextAlign.center,
+                                style: pw.TextStyle(
+                                  fontSize: 7.5,
+                                  color: const PdfColor.fromInt(0xFF15803D),
+                                  fontWeight: pw.FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
                         pw.Expanded(
-                          flex: 28,
+                          flex: (proposal.isEcrActive && proposal.showProjectionWithoutEcr) ? 24 : 28,
                           child: pw.Container(
                             padding: const pw.EdgeInsets.symmetric(
                                 vertical: 3.1, horizontal: 4),

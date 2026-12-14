@@ -191,6 +191,14 @@ class ProposalModel {
   final double? availabilityKwh; // Override de disponibilidade (30 / 50 / 100 kWh)
   final double? publicLightingValueRs; // Override de Iluminação Pública (R$)
   final bool showSeparatedPricing; // Se true, exibe valores de Equipamento e Serviço separados na proposta
+  final bool? ecrEnabled; // null = proposta antiga (OFF); true/false = estado explícito
+  final double? ecrValuePerKwh; // Valor efetivo do ECR (R$/kWh) congelado nesta proposta
+  final String? ecrSource; // 'auto' | 'manual'
+  final double? ecrFactor; // Fator usado no cálculo (ex: 0.524)
+  final String? ecrDistributorName; // Distribuidora usada no snapshot ECR
+  final String? ecrDistributorCnpj; // CNPJ da distribuidora usada no snapshot ECR
+  final double? ecrTaxAdditionPercent; // Adição opcional de tributos (%)
+  final bool showProjectionWithoutEcr; // Se true, mostra coluna comparativa COM SOLAR ANTES ECR x COM SOLAR COM ECR
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -228,6 +236,14 @@ class ProposalModel {
     this.availabilityKwh,
     this.publicLightingValueRs,
     this.showSeparatedPricing = false,
+    this.ecrEnabled,
+    this.ecrValuePerKwh,
+    this.ecrSource,
+    this.ecrFactor,
+    this.ecrDistributorName,
+    this.ecrDistributorCnpj,
+    this.ecrTaxAdditionPercent,
+    this.showProjectionWithoutEcr = false,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -237,6 +253,9 @@ class ProposalModel {
 
   /// Indica se a proposta está vinculada a um cliente cadastrado
   bool get isClientLinked => clientId != null && clientId!.isNotEmpty;
+
+  /// Indica se o cálculo de ECR 2027+ está explicitamente ativado nesta proposta
+  bool get isEcrActive => ecrEnabled == true;
 
   ProposalModel copyWith({
     String? id,
@@ -272,6 +291,14 @@ class ProposalModel {
     double? availabilityKwh,
     double? publicLightingValueRs,
     bool? showSeparatedPricing,
+    bool? ecrEnabled,
+    double? ecrValuePerKwh,
+    String? ecrSource,
+    double? ecrFactor,
+    String? ecrDistributorName,
+    String? ecrDistributorCnpj,
+    double? ecrTaxAdditionPercent,
+    bool? showProjectionWithoutEcr,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -309,6 +336,14 @@ class ProposalModel {
       availabilityKwh: availabilityKwh ?? this.availabilityKwh,
       publicLightingValueRs: publicLightingValueRs ?? this.publicLightingValueRs,
       showSeparatedPricing: showSeparatedPricing ?? this.showSeparatedPricing,
+      ecrEnabled: ecrEnabled ?? this.ecrEnabled,
+      ecrValuePerKwh: ecrValuePerKwh ?? this.ecrValuePerKwh,
+      ecrSource: ecrSource ?? this.ecrSource,
+      ecrFactor: ecrFactor ?? this.ecrFactor,
+      ecrDistributorName: ecrDistributorName ?? this.ecrDistributorName,
+      ecrDistributorCnpj: ecrDistributorCnpj ?? this.ecrDistributorCnpj,
+      ecrTaxAdditionPercent: ecrTaxAdditionPercent ?? this.ecrTaxAdditionPercent,
+      showProjectionWithoutEcr: showProjectionWithoutEcr ?? this.showProjectionWithoutEcr,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -347,6 +382,14 @@ class ProposalModel {
       if (availabilityKwh != null) 'availabilityKwh': availabilityKwh,
       if (publicLightingValueRs != null) 'publicLightingValueRs': publicLightingValueRs,
       'showSeparatedPricing': showSeparatedPricing,
+      if (ecrEnabled != null) 'ecrEnabled': ecrEnabled,
+      if (ecrValuePerKwh != null) 'ecrValuePerKwh': ecrValuePerKwh,
+      if (ecrSource != null) 'ecrSource': ecrSource,
+      if (ecrFactor != null) 'ecrFactor': ecrFactor,
+      if (ecrDistributorName != null) 'ecrDistributorName': ecrDistributorName,
+      if (ecrDistributorCnpj != null) 'ecrDistributorCnpj': ecrDistributorCnpj,
+      if (ecrTaxAdditionPercent != null) 'ecrTaxAdditionPercent': ecrTaxAdditionPercent,
+      'showProjectionWithoutEcr': showProjectionWithoutEcr,
       'createdAt': Timestamp.fromDate(createdAt),
       'updatedAt': Timestamp.fromDate(updatedAt),
     };
@@ -399,6 +442,14 @@ class ProposalModel {
       availabilityKwh: (map['availabilityKwh'] as num?)?.toDouble(),
       publicLightingValueRs: (map['publicLightingValueRs'] as num?)?.toDouble(),
       showSeparatedPricing: map['showSeparatedPricing'] == true,
+      ecrEnabled: map['ecrEnabled'] as bool?,
+      ecrValuePerKwh: (map['ecrValuePerKwh'] as num?)?.toDouble(),
+      ecrSource: map['ecrSource'] as String?,
+      ecrFactor: (map['ecrFactor'] as num?)?.toDouble(),
+      ecrDistributorName: map['ecrDistributorName'] as String?,
+      ecrDistributorCnpj: map['ecrDistributorCnpj'] as String?,
+      ecrTaxAdditionPercent: (map['ecrTaxAdditionPercent'] as num?)?.toDouble(),
+      showProjectionWithoutEcr: map['showProjectionWithoutEcr'] == true,
       createdAt: parseDate(map['createdAt']),
       updatedAt: parseDate(map['updatedAt']),
     );

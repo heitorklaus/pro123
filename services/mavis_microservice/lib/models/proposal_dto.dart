@@ -127,7 +127,12 @@ class ProposalDTO {
   final double? availabilityKwh;
   final double? publicLightingValueRs;
   final bool showSeparatedPricing;
+  final bool? ecrEnabled;
+  final double? ecrValuePerKwh;
+  final bool showProjectionWithoutEcr;
   final DateTime createdAt;
+
+  bool get isEcrActive => ecrEnabled == true;
 
   const ProposalDTO({
     required this.id,
@@ -159,6 +164,9 @@ class ProposalDTO {
     this.availabilityKwh,
     this.publicLightingValueRs,
     this.showSeparatedPricing = false,
+    this.ecrEnabled,
+    this.ecrValuePerKwh,
+    this.showProjectionWithoutEcr = false,
     required this.createdAt,
   });
 
@@ -206,6 +214,9 @@ class ProposalDTO {
       availabilityKwh: (map['availabilityKwh'] as num?)?.toDouble(),
       publicLightingValueRs: (map['publicLightingValueRs'] as num?)?.toDouble(),
       showSeparatedPricing: map['showSeparatedPricing'] == true,
+      ecrEnabled: map['ecrEnabled'] as bool?,
+      ecrValuePerKwh: (map['ecrValuePerKwh'] as num?)?.toDouble(),
+      showProjectionWithoutEcr: map['showProjectionWithoutEcr'] == true,
       createdAt: parseDate(map['createdAt']),
     );
   }

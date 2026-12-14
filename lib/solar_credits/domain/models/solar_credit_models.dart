@@ -3,7 +3,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// Regime de Geração Distribuída (Lei 14.300/22)
 enum GdRegime {
   gd1,
-  gd2;
+  gd2,
+  gd3;
 
   String get label {
     switch (this) {
@@ -11,16 +12,30 @@ enum GdRegime {
         return 'GD I (Compensação Integral)';
       case GdRegime.gd2:
         return 'GD II (Lei 14.300 - Com Ajuste GD)';
+      case GdRegime.gd3:
+        return 'GD III (Lei 14.300 - Acima de 500kW)';
     }
   }
 
-  String get shortLabel => this == GdRegime.gd1 ? 'GD I' : 'GD II';
+  String get shortLabel {
+    switch (this) {
+      case GdRegime.gd1:
+        return 'GD I';
+      case GdRegime.gd2:
+        return 'GD II';
+      case GdRegime.gd3:
+        return 'GD III';
+    }
+  }
 
   static GdRegime fromString(String? value) {
     if (value == null) return GdRegime.gd2;
     final clean = value.toLowerCase().trim();
-    if (clean == 'gd1' || clean == 'gdi' || clean == 'gd_i') {
+    if (clean == 'gd1' || clean == 'gdi' || clean == 'gd_i' || clean == 'gd i') {
       return GdRegime.gd1;
+    }
+    if (clean == 'gd3' || clean == 'gdiii' || clean == 'gd_iii' || clean == 'gd iii') {
+      return GdRegime.gd3;
     }
     return GdRegime.gd2;
   }
@@ -34,7 +49,8 @@ class SolarGeneratorPlantModel {
   final String generatorUcNumber; // Nº da UC Geradora na Energisa
   final String accountHolderName; // Titular da Conta (Seu Nome ou Sua Empresa)
   final String accountHolderDocument; // CPF ou CNPJ do Titular
-  final GdRegime regime; // GD1 ou GD2
+  final GdRegime regime; // GD1, GD2 ou GD3
+  final String? generationClass; // 'GD I' | 'GD II' | 'GD III' | null (null = legado sem classificação)
   final double installedPowerKwp; // Potência instalada em kWp
   final double estimatedMonthlyGenerationKwh; // Geração média mensal em kWh
   final String city;
@@ -51,6 +67,7 @@ class SolarGeneratorPlantModel {
     required this.accountHolderName,
     this.accountHolderDocument = '',
     this.regime = GdRegime.gd2,
+    this.generationClass,
     this.installedPowerKwp = 0.0,
     required this.estimatedMonthlyGenerationKwh,
     this.city = 'Cuiabá',
@@ -69,6 +86,7 @@ class SolarGeneratorPlantModel {
       accountHolderName: map['accountHolderName'] as String? ?? '',
       accountHolderDocument: map['accountHolderDocument'] as String? ?? '',
       regime: GdRegime.fromString(map['regime'] as String?),
+      generationClass: map['generationClass'] as String?,
       installedPowerKwp: (map['installedPowerKwp'] as num?)?.toDouble() ?? 0.0,
       estimatedMonthlyGenerationKwh:
           (map['estimatedMonthlyGenerationKwh'] as num?)?.toDouble() ?? 0.0,
@@ -88,6 +106,7 @@ class SolarGeneratorPlantModel {
       'accountHolderName': accountHolderName,
       'accountHolderDocument': accountHolderDocument,
       'regime': regime.name,
+      if (generationClass != null) 'generationClass': generationClass,
       'installedPowerKwp': installedPowerKwp,
       'estimatedMonthlyGenerationKwh': estimatedMonthlyGenerationKwh,
       'city': city,
@@ -106,6 +125,7 @@ class SolarGeneratorPlantModel {
     String? accountHolderName,
     String? accountHolderDocument,
     GdRegime? regime,
+    String? generationClass,
     double? installedPowerKwp,
     double? estimatedMonthlyGenerationKwh,
     String? city,
@@ -123,6 +143,7 @@ class SolarGeneratorPlantModel {
       accountHolderDocument:
           accountHolderDocument ?? this.accountHolderDocument,
       regime: regime ?? this.regime,
+      generationClass: generationClass ?? this.generationClass,
       installedPowerKwp: installedPowerKwp ?? this.installedPowerKwp,
       estimatedMonthlyGenerationKwh:
           estimatedMonthlyGenerationKwh ?? this.estimatedMonthlyGenerationKwh,
@@ -214,6 +235,12 @@ class SolarCreditBeneficiaryModel {
   final String? lastReferenceMonth; // Último mês de referência lançado
   final String status; // 'active' | 'inactive'
   final String? notes;
+  final bool? ecrOverrideEnabled; // null = herda do módulo
+  final String? ecrOverrideSource; // 'auto' | 'manual' | null
+  final double? ecrOverrideFactor;
+  final double? ecrOverrideManualValuePerKwh;
+  final String? ecrOverrideAbsorber; // 'eu' | 'cliente' | 'dividir' | null
+  final double? ecrOverrideMySharePercent;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -244,6 +271,12 @@ class SolarCreditBeneficiaryModel {
     this.lastReferenceMonth,
     this.status = 'active',
     this.notes,
+    this.ecrOverrideEnabled,
+    this.ecrOverrideSource,
+    this.ecrOverrideFactor,
+    this.ecrOverrideManualValuePerKwh,
+    this.ecrOverrideAbsorber,
+    this.ecrOverrideMySharePercent,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -427,6 +460,14 @@ class SolarCreditBeneficiaryModel {
       lastReferenceMonth: map['lastReferenceMonth'] as String?,
       status: map['status'] as String? ?? 'active',
       notes: map['notes'] as String?,
+      ecrOverrideEnabled: map['ecrOverrideEnabled'] as bool?,
+      ecrOverrideSource: map['ecrOverrideSource'] as String?,
+      ecrOverrideFactor: (map['ecrOverrideFactor'] as num?)?.toDouble(),
+      ecrOverrideManualValuePerKwh:
+          (map['ecrOverrideManualValuePerKwh'] as num?)?.toDouble(),
+      ecrOverrideAbsorber: map['ecrOverrideAbsorber'] as String?,
+      ecrOverrideMySharePercent:
+          (map['ecrOverrideMySharePercent'] as num?)?.toDouble(),
       createdAt: _parseDate(map['createdAt']),
       updatedAt: _parseDate(map['updatedAt']),
     );
@@ -461,6 +502,15 @@ class SolarCreditBeneficiaryModel {
       'lastReferenceMonth': lastReferenceMonth,
       'status': status,
       'notes': notes,
+      if (ecrOverrideEnabled != null) 'ecrOverrideEnabled': ecrOverrideEnabled,
+      if (ecrOverrideSource != null) 'ecrOverrideSource': ecrOverrideSource,
+      if (ecrOverrideFactor != null) 'ecrOverrideFactor': ecrOverrideFactor,
+      if (ecrOverrideManualValuePerKwh != null)
+        'ecrOverrideManualValuePerKwh': ecrOverrideManualValuePerKwh,
+      if (ecrOverrideAbsorber != null)
+        'ecrOverrideAbsorber': ecrOverrideAbsorber,
+      if (ecrOverrideMySharePercent != null)
+        'ecrOverrideMySharePercent': ecrOverrideMySharePercent,
       'createdAt': Timestamp.fromDate(createdAt),
       'updatedAt': Timestamp.fromDate(updatedAt),
     };
@@ -493,6 +543,12 @@ class SolarCreditBeneficiaryModel {
     String? lastReferenceMonth,
     String? status,
     String? notes,
+    bool? ecrOverrideEnabled,
+    String? ecrOverrideSource,
+    double? ecrOverrideFactor,
+    double? ecrOverrideManualValuePerKwh,
+    String? ecrOverrideAbsorber,
+    double? ecrOverrideMySharePercent,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -528,6 +584,14 @@ class SolarCreditBeneficiaryModel {
       lastReferenceMonth: lastReferenceMonth ?? this.lastReferenceMonth,
       status: status ?? this.status,
       notes: notes ?? this.notes,
+      ecrOverrideEnabled: ecrOverrideEnabled ?? this.ecrOverrideEnabled,
+      ecrOverrideSource: ecrOverrideSource ?? this.ecrOverrideSource,
+      ecrOverrideFactor: ecrOverrideFactor ?? this.ecrOverrideFactor,
+      ecrOverrideManualValuePerKwh:
+          ecrOverrideManualValuePerKwh ?? this.ecrOverrideManualValuePerKwh,
+      ecrOverrideAbsorber: ecrOverrideAbsorber ?? this.ecrOverrideAbsorber,
+      ecrOverrideMySharePercent:
+          ecrOverrideMySharePercent ?? this.ecrOverrideMySharePercent,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -692,6 +756,14 @@ class SolarCreditBillModel {
   final String paymentStatus; // 'pending' | 'paid'
   final String? notes;
 
+  // 8. Snapshot ECR 2027+ na Fatura / Boleto
+  final bool ecrEnabled;
+  final double ecrValuePerKwh;
+  final double ecrTotalRs;
+  final double ecrClientShareRs;
+  final double ecrMyShareRs;
+  final String? ecrAbsorber;
+
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -749,6 +821,12 @@ class SolarCreditBillModel {
     this.paymentLinkUrl,
     this.paymentStatus = 'pending',
     this.notes,
+    this.ecrEnabled = false,
+    this.ecrValuePerKwh = 0.0,
+    this.ecrTotalRs = 0.0,
+    this.ecrClientShareRs = 0.0,
+    this.ecrMyShareRs = 0.0,
+    this.ecrAbsorber,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -843,6 +921,12 @@ class SolarCreditBillModel {
       paymentLinkUrl: map['paymentLinkUrl'] as String?,
       paymentStatus: map['paymentStatus'] as String? ?? 'pending',
       notes: map['notes'] as String?,
+      ecrEnabled: map['ecrEnabled'] == true,
+      ecrValuePerKwh: (map['ecrValuePerKwh'] as num?)?.toDouble() ?? 0.0,
+      ecrTotalRs: (map['ecrTotalRs'] as num?)?.toDouble() ?? 0.0,
+      ecrClientShareRs: (map['ecrClientShareRs'] as num?)?.toDouble() ?? 0.0,
+      ecrMyShareRs: (map['ecrMyShareRs'] as num?)?.toDouble() ?? 0.0,
+      ecrAbsorber: map['ecrAbsorber'] as String?,
       createdAt: _parseDate(map['createdAt']),
       updatedAt: _parseDate(map['updatedAt']),
     );
@@ -902,6 +986,12 @@ class SolarCreditBillModel {
       'paymentLinkUrl': paymentLinkUrl,
       'paymentStatus': paymentStatus,
       'notes': notes,
+      'ecrEnabled': ecrEnabled,
+      'ecrValuePerKwh': ecrValuePerKwh,
+      'ecrTotalRs': ecrTotalRs,
+      'ecrClientShareRs': ecrClientShareRs,
+      'ecrMyShareRs': ecrMyShareRs,
+      if (ecrAbsorber != null) 'ecrAbsorber': ecrAbsorber,
       'createdAt': Timestamp.fromDate(createdAt),
       'updatedAt': Timestamp.fromDate(updatedAt),
     };

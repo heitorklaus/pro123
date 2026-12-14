@@ -661,6 +661,13 @@ class SolarCreditBoletoEngine {
                                             'Crédito Líquido Base: ${_fmtCurrency(calc.netCompensatedCreditRs)}',
                                             style: pw.TextStyle(font: fontBold, fontSize: 9, color: slateDark),
                                           ),
+                                          if (calc.ecrEnabled && calc.ecrClientShareRs > 0) ...[
+                                            pw.SizedBox(height: 2),
+                                            pw.Text(
+                                              'Encargo Complementar de Recursos (ECR est.): ${_fmtCurrency(calc.ecrClientShareRs)}',
+                                              style: pw.TextStyle(font: fontRegular, fontSize: 8.5, color: slateMuted),
+                                            ),
+                                          ],
                                         ],
                                       ),
                                     ),

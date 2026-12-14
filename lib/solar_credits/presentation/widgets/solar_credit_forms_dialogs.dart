@@ -54,6 +54,11 @@ class _GeneratorPlantFormDialogState extends State<GeneratorPlantFormDialog> {
   late final TextEditingController _notesCtrl;
 
   GdRegime _regime = GdRegime.gd2;
+  bool _overrideEcr = false;
+  bool _ecrOverrideEnabled = true;
+  String _ecrOverrideAbsorber = 'eu';
+  final _ecrMyShareCtrl = TextEditingController(text: '50');
+  final _ecrManualValueCtrl = TextEditingController();
   bool _isSaving = false;
 
   @override
@@ -129,6 +134,7 @@ class _GeneratorPlantFormDialogState extends State<GeneratorPlantFormDialog> {
         accountHolderName: _holderNameCtrl.text.trim(),
         accountHolderDocument: _holderDocCtrl.text.trim(),
         regime: _regime,
+        generationClass: _regime.shortLabel,
         installedPowerKwp: _parseNum(_powerKwpCtrl.text),
         estimatedMonthlyGenerationKwh: _parseNum(_genKwhCtrl.text),
         city: _cityCtrl.text.trim().isNotEmpty ? _cityCtrl.text.trim() : 'Cuiabá',
@@ -283,7 +289,7 @@ class _GeneratorPlantFormDialogState extends State<GeneratorPlantFormDialog> {
                         color: const Color(0xFF10B981),
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: _buildRegimeOption(
                         regime: GdRegime.gd2,
@@ -292,8 +298,32 @@ class _GeneratorPlantFormDialogState extends State<GeneratorPlantFormDialog> {
                         color: const Color(0xFF38BDF8),
                       ),
                     ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildRegimeOption(
+                        regime: GdRegime.gd3,
+                        title: 'GD III (Acima 500 kW)',
+                        subtitle: 'Geração compartilhada / autoconsumo remoto',
+                        color: const Color(0xFFA855F7),
+                      ),
+                    ),
                   ],
                 ),
+                if (widget.plant != null && widget.plant!.generationClass == null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.4)),
+                    ),
+                    child: Text(
+                      '⚠️ Usina sem classificação explícita de GD — simulando como GD II até salvar.',
+                      style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFFFBBF24)),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
 
                 // Titular da Conta (Seu Nome ou Empresa)
@@ -600,6 +630,11 @@ class _BeneficiaryFormDialogState extends State<BeneficiaryFormDialog> {
   late List<SolarGeneratorPlantModel> _plants;
   final List<_PlantAllocationDraft> _plantDrafts = [];
   GdRegime _regime = GdRegime.gd2;
+  bool _overrideEcr = false;
+  bool _ecrOverrideEnabled = true;
+  String _ecrOverrideAbsorber = 'eu';
+  final _ecrMyShareCtrl = TextEditingController(text: '50');
+  final _ecrManualValueCtrl = TextEditingController();
   bool _isLookingUpCep = false;
   bool _isSaving = false;
 
@@ -667,6 +702,13 @@ class _BeneficiaryFormDialogState extends State<BeneficiaryFormDialog> {
     _connectionType = b?.connectionType ?? pre?.connectionType ?? 'Trifásico';
     if (!['Monofásico', 'Bifásico', 'Trifásico'].contains(_connectionType)) {
       _connectionType = 'Trifásico';
+    }
+    _overrideEcr = b?.ecrOverrideEnabled != null || b?.ecrOverrideAbsorber != null;
+    _ecrOverrideEnabled = b?.ecrOverrideEnabled ?? true;
+    _ecrOverrideAbsorber = b?.ecrOverrideAbsorber ?? 'eu';
+    _ecrMyShareCtrl.text = (b?.ecrOverrideMySharePercent ?? 50.0).toStringAsFixed(0);
+    if (b?.ecrOverrideManualValuePerKwh != null) {
+      _ecrManualValueCtrl.text = b!.ecrOverrideManualValuePerKwh!.toStringAsFixed(4).replaceAll('.', ',');
     }
 
     if (b != null) {
@@ -907,6 +949,15 @@ class _BeneficiaryFormDialogState extends State<BeneficiaryFormDialog> {
             0.0,
         lastReferenceMonth: widget.beneficiary?.lastReferenceMonth ??
             widget.prefillFromBill?.referenceMonth,
+        ecrOverrideEnabled: _overrideEcr ? _ecrOverrideEnabled : null,
+        ecrOverrideSource: _overrideEcr && _ecrManualValueCtrl.text.trim().isNotEmpty ? 'manual' : null,
+        ecrOverrideManualValuePerKwh: _overrideEcr && _ecrManualValueCtrl.text.trim().isNotEmpty
+            ? _parseNum(_ecrManualValueCtrl.text)
+            : null,
+        ecrOverrideAbsorber: _overrideEcr ? _ecrOverrideAbsorber : null,
+        ecrOverrideMySharePercent: _overrideEcr && _ecrOverrideAbsorber == 'dividir'
+            ? _parseNum(_ecrMyShareCtrl.text).clamp(0.0, 100.0)
+            : null,
         createdAt: widget.beneficiary?.createdAt ?? now,
         updatedAt: now,
       );
@@ -1373,6 +1424,92 @@ class _BeneficiaryFormDialogState extends State<BeneficiaryFormDialog> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: _overrideEcr
+                        ? const Color(0xFF6366F1).withValues(alpha: 0.1)
+                        : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC)),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: _overrideEcr ? const Color(0xFF6366F1) : borderColor,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'Sobrescrever regra de ECR 2027+ neste cliente',
+                          style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700, color: textPrimary),
+                        ),
+                        subtitle: Text(
+                          _overrideEcr ? 'Usando exceção individual' : 'Herdando configuração padrão do módulo',
+                          style: GoogleFonts.inter(fontSize: 11, color: textLabel),
+                        ),
+                        value: _overrideEcr,
+                        onChanged: (v) => setState(() => _overrideEcr = v),
+                      ),
+                      if (_overrideEcr) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            FilterChip(
+                              label: Text(_ecrOverrideEnabled ? 'ECR Ligado' : 'ECR Desligado'),
+                              selected: _ecrOverrideEnabled,
+                              onSelected: (v) => setState(() => _ecrOverrideEnabled = v),
+                            ),
+                            ...['eu', 'cliente', 'dividir'].map((abs) {
+                              final label = abs == 'eu'
+                                  ? 'Eu absorvo'
+                                  : (abs == 'cliente' ? 'Cliente absorve' : 'Dividir %');
+                              return ChoiceChip(
+                                label: Text(label),
+                                selected: _ecrOverrideAbsorber == abs,
+                                onSelected: (sel) {
+                                  if (sel) setState(() => _ecrOverrideAbsorber = abs);
+                                },
+                              );
+                            }),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            if (_ecrOverrideAbsorber == 'dividir') ...[
+                              SizedBox(
+                                width: 150,
+                                child: _buildTextField(
+                                  controller: _ecrMyShareCtrl,
+                                  label: 'Minha parte (%)',
+                                  hint: '50',
+                                  icon: Icons.percent_rounded,
+                                  keyboardType: TextInputType.number,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                            ],
+                            Expanded(
+                              child: _buildTextField(
+                                controller: _ecrManualValueCtrl,
+                                label: 'Valor Manual R\$/kWh (opcional)',
+                                hint: 'Deixe vazio para herdar automático',
+                                icon: Icons.bolt_rounded,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 24),
 

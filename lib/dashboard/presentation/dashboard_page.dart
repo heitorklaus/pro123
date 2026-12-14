@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
@@ -2671,6 +2672,12 @@ class _SuperAdminMasterDashboardState
                                     onTap: () => widget
                                         .onNavigate(AppSidebarItem.products),
                                   ),
+                                  _NewUsersKpiPanel(
+                                    users: users,
+                                    isMobile: isMobile,
+                                    onTap: () => widget
+                                        .onNavigate(AppSidebarItem.users),
+                                  ),
                                 ],
                               ),
 
@@ -2854,8 +2861,416 @@ class _KpiCard extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// CARD DE AUDITORIA DE PROPOSTAS RECENTES
+class _NewUsersKpiPanel extends StatelessWidget {
+  final List<UserModel> users;
+  final bool isMobile;
+  final VoidCallback onTap;
+
+  const _NewUsersKpiPanel({
+    required this.users,
+    required this.isMobile,
+    required this.onTap,
+  });
+
+  String _resolveNicheLabel(Map<String, dynamic>? companyData) {
+    final raw = companyData?['preferredSector'] as String?;
+    if (raw == null || raw.trim().isEmpty) return 'Não definido';
+    for (final sector in ProductSector.values) {
+      if (sector.name == raw.trim()) return sector.title;
+    }
+    return raw.trim();
+  }
+
+  ({String label, Color bg, Color fg}) _resolvePlanStatus(
+    UserModel user,
+    Map<String, dynamic>? companyData,
+  ) {
+    if (UserModel.isMasterEmail(user.email)) {
+      return (
+        label: 'MASTER',
+        bg: const Color(0xFFEDE9FE),
+        fg: const Color(0xFF6D28D9),
+      );
+    }
+    final status = (companyData?['subscriptionStatus'] as String? ?? '')
+        .toLowerCase()
+        .trim();
+    final plan = (companyData?['subscriptionPlan'] as String? ?? '')
+        .toLowerCase()
+        .trim();
+
+    if (status == 'active' && plan != 'trial') {
+      final planTag = plan == 'annual'
+          ? 'Anual'
+          : (plan == 'semiannual' ? 'Semestral' : 'Mensal');
+      return (
+        label: 'PAGANDO ($planTag)',
+        bg: const Color(0xFFD1FAE5),
+        fg: const Color(0xFF047857),
+      );
+    }
+    if (status == 'expired') {
+      return (
+        label: 'EXPIRADO',
+        bg: const Color(0xFFFEE2E2),
+        fg: const Color(0xFFDC2626),
+      );
+    }
+    return (
+      label: 'GRÁTIS (Trial)',
+      bg: const Color(0xFFE0F2FE),
+      fg: const Color(0xFF0369A1),
+    );
+  }
+
+  ({String label, IconData icon, Color bg, Color fg})? _resolveNewBadge(
+    DateTime createdAt,
+    DateTime now,
+  ) {
+    final diff = now.difference(createdAt);
+    final isToday = createdAt.year == now.year &&
+        createdAt.month == now.month &&
+        createdAt.day == now.day;
+    if (isToday || diff.inHours < 24) {
+      return (
+        label: 'NOVO • HOJE',
+        icon: Icons.fiber_new_rounded,
+        bg: const Color(0xFFD1FAE5),
+        fg: const Color(0xFF047857),
+      );
+    }
+    if (diff.inDays <= 7) {
+      return (
+        label: 'NOVO • SEMANA',
+        icon: Icons.auto_awesome_rounded,
+        bg: const Color(0xFFFEF3C7),
+        fg: const Color(0xFFB45309),
+      );
+    }
+    if (diff.inDays <= 30) {
+      return (
+        label: 'NOVO • MÊS',
+        icon: Icons.schedule_rounded,
+        bg: const Color(0xFFEEF2FF),
+        fg: const Color(0xFF4F46E5),
+      );
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final sortedUsers = List<UserModel>.from(users)
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final todayCount = sortedUsers.where((u) {
+      final isToday = u.createdAt.year == now.year &&
+          u.createdAt.month == now.month &&
+          u.createdAt.day == now.day;
+      return isToday || now.difference(u.createdAt).inHours < 24;
+    }).length;
+    final weekCount = sortedUsers
+        .where((u) => now.difference(u.createdAt).inDays <= 7)
+        .length;
+
+    return Container(
+      width: isMobile ? double.infinity : 536,
+      height: isMobile ? 220 : 149,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance.collection('companies').snapshots(),
+        builder: (context, compSnap) {
+          final Map<String, Map<String, dynamic>> companiesById = {};
+          if (compSnap.hasData) {
+            for (final doc in compSnap.data!.docs) {
+              companiesById[doc.id] = doc.data();
+            }
+          }
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'NOVOS USUÁRIOS',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.6,
+                          color: const Color(0xFF64748B),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '${sortedUsers.length}',
+                          style: GoogleFonts.inter(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                            color: const Color(0xFF4F46E5),
+                          ),
+                        ),
+                      ),
+                      if (todayCount > 0) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFD1FAE5),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.fiber_new_rounded,
+                                  size: 12, color: Color(0xFF047857)),
+                              const SizedBox(width: 3),
+                              Text(
+                                '+$todayCount hoje',
+                                style: GoogleFonts.inter(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: const Color(0xFF047857),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ] else if (weekCount > 0) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.auto_awesome_rounded,
+                                  size: 11, color: Color(0xFFB45309)),
+                              const SizedBox(width: 3),
+                              Text(
+                                '+$weekCount na semana',
+                                style: GoogleFonts.inter(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: const Color(0xFFB45309),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  InkWell(
+                    onTap: onTap,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
+                      child: Text(
+                        'Ver todos →',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF4F46E5),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: sortedUsers.isEmpty
+                    ? Center(
+                        child: Text(
+                          'Nenhum usuário cadastrado ainda.',
+                          style: GoogleFonts.inter(
+                            fontSize: 12,
+                            color: const Color(0xFF94A3B8),
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: sortedUsers.length,
+                        separatorBuilder: (_, __) => const Divider(
+                          height: 8,
+                          thickness: 0.6,
+                          color: Color(0xFFF1F5F9),
+                        ),
+                        itemBuilder: (context, idx) {
+                          final u = sortedUsers[idx];
+                          final cid = (u.companyId != null &&
+                                  u.companyId!.isNotEmpty)
+                              ? u.companyId!
+                              : u.uid;
+                          final compData =
+                              companiesById[cid] ?? companiesById[u.uid];
+                          final niche = _resolveNicheLabel(compData);
+                          final plan = _resolvePlanStatus(u, compData);
+                          final newBadge = _resolveNewBadge(u.createdAt, now);
+
+                          return InkWell(
+                            onTap: onTap,
+                            borderRadius: BorderRadius.circular(6),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 12,
+                                    backgroundColor: newBadge != null
+                                        ? newBadge.bg
+                                        : const Color(0xFFEEF2FF),
+                                    child: Text(
+                                      u.name.isNotEmpty
+                                          ? u.name[0].toUpperCase()
+                                          : 'U',
+                                      style: GoogleFonts.inter(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: newBadge != null
+                                            ? newBadge.fg
+                                            : const Color(0xFF4F46E5),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    flex: 4,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                u.name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: GoogleFonts.inter(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: const Color(0xFF0F172A),
+                                                ),
+                                              ),
+                                            ),
+                                            if (newBadge != null) ...[
+                                              const SizedBox(width: 5),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 5,
+                                                        vertical: 1.5),
+                                                decoration: BoxDecoration(
+                                                  color: newBadge.bg,
+                                                  borderRadius:
+                                                      BorderRadius.circular(5),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Icon(newBadge.icon,
+                                                        size: 10,
+                                                        color: newBadge.fg),
+                                                    const SizedBox(width: 2),
+                                                    Text(
+                                                      newBadge.label,
+                                                      style: GoogleFonts.inter(
+                                                        fontSize: 8.5,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color: newBadge.fg,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        Text(
+                                          u.email,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.inter(
+                                            fontSize: 10,
+                                            color: const Color(0xFF64748B),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 7, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF1F5F9),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      niche,
+                                      style: GoogleFonts.inter(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w600,
+                                        color: const Color(0xFF334155),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 7, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: plan.bg,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      plan.label,
+                                      style: GoogleFonts.inter(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: plan.fg,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _PaginationBar extends StatelessWidget {
   final int currentPage;
   final int totalPages;

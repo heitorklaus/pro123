@@ -160,12 +160,19 @@ class YearlySimulationItemDTO {
   final double withoutSolar;
   final double withSolarMin;
   final double withSolarMax;
+  final double ecrCost;
+
+  double get withSolarMinWithoutEcr =>
+      (withSolarMin - ecrCost) < 0 ? 0.0 : (withSolarMin - ecrCost);
+  double get withSolarMaxWithoutEcr =>
+      (withSolarMax - ecrCost) < 0 ? 0.0 : (withSolarMax - ecrCost);
 
   const YearlySimulationItemDTO({
     required this.year,
     required this.withoutSolar,
     required this.withSolarMin,
     required this.withSolarMax,
+    this.ecrCost = 0.0,
   });
 }
 
@@ -828,6 +835,8 @@ class SolarSettingsDTO {
     String? connectionTypeOverride,
     double? availabilityKwhOverride,
     double? publicLightingOverride,
+    bool ecrEnabled = false,
+    double ecrPerKwh = 0.0,
   }) {
     final list = <YearlySimulationItemDTO>[];
     final currentYear = DateTime.now().year;
@@ -845,20 +854,24 @@ class SolarSettingsDTO {
 
       final directSelfConsumption = monthlyKwh * simRate;
       final gridInjectedKwh = monthlyKwh - directSelfConsumption;
+      final ecrCostThisYear = (ecrEnabled && ecrPerKwh > 0 && year >= 2027)
+          ? (gridInjectedKwh * ecrPerKwh * math.pow(1 + infl, year - 2027))
+          : 0.0;
 
       if (useDetailedBillingCalc) {
         final cipThisYear = baseCipRs * math.pow(1 + infl, i);
         final availThisYear = availKwh * currentTariff;
         final baseWithoutSolar = (monthlyKwh * currentTariff) + cipThisYear;
         final fioBGrowth = math.pow(1 + (infl * 0.7), i);
-        final minBill = (gridInjectedKwh * fioBTariff * 0.55 * fioBGrowth) + availThisYear + cipThisYear;
-        final maxBill = (gridInjectedKwh * fioBTariff * 0.85 * fioBGrowth) + availThisYear + cipThisYear;
+        final minBill = (gridInjectedKwh * fioBTariff * 0.55 * fioBGrowth) + availThisYear + cipThisYear + ecrCostThisYear;
+        final maxBill = (gridInjectedKwh * fioBTariff * 0.85 * fioBGrowth) + availThisYear + cipThisYear + ecrCostThisYear;
 
         list.add(YearlySimulationItemDTO(
           year: year,
           withSolarMin: minBill,
           withSolarMax: maxBill,
           withoutSolar: baseWithoutSolar,
+          ecrCost: ecrCostThisYear,
         ));
       } else {
         final baseWithoutSolar = monthlyKwh * currentTariff;
@@ -868,9 +881,10 @@ class SolarSettingsDTO {
 
         list.add(YearlySimulationItemDTO(
           year: year,
-          withSolarMin: minBill * math.pow(1 + (infl * 0.7), i),
-          withSolarMax: maxBill * math.pow(1 + (infl * 0.7), i),
+          withSolarMin: (minBill * math.pow(1 + (infl * 0.7), i)) + ecrCostThisYear,
+          withSolarMax: (maxBill * math.pow(1 + (infl * 0.7), i)) + ecrCostThisYear,
           withoutSolar: baseWithoutSolar,
+          ecrCost: ecrCostThisYear,
         ));
       }
 

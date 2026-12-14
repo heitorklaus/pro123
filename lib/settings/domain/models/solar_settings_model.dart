@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import '../../../solar_ecr/data/ecr_distributors_seed.dart';
+import '../../../solar_ecr/domain/models/ecr_models.dart';
 import 'proposal_pages_models.dart';
 
 /// Item de Portfólio / Obra Executada para a Página de Portfólio do PDF Solar
@@ -241,12 +243,19 @@ class EnergyBillYearItem {
   final double withSolarMin;
   final double withSolarMax;
   final double withoutSolar;
+  final double ecrCost;
+
+  double get withSolarMinWithoutEcr =>
+      (withSolarMin - ecrCost) < 0 ? 0.0 : (withSolarMin - ecrCost);
+  double get withSolarMaxWithoutEcr =>
+      (withSolarMax - ecrCost) < 0 ? 0.0 : (withSolarMax - ecrCost);
 
   const EnergyBillYearItem({
     required this.year,
     required this.withSolarMin,
     required this.withSolarMax,
     required this.withoutSolar,
+    this.ecrCost = 0.0,
   });
 }
 
@@ -422,6 +431,13 @@ class SolarSettingsModel {
   final String utilityCompany; // Concessionária (ex: Amazonas, Energisa, Enel, CPFL, Cemig...)
   final double energyTariff; // Tarifa R$/kWh (ex: 1.125)
   final double fioBTariff; // Fio B / Taxa de rede R$/kWh (ex: 0.28)
+  final bool ecrEnabled; // Switch global: Encargo Complementar de Recursos (2027+)
+  final String ecrSource; // 'auto' | 'manual'
+  final double ecrFactor; // Fator nacional ou da distribuidora (padrão 0.524)
+  final double? ecrManualValuePerKwh; // Valor manual R$/kWh quando ecrSource == 'manual'
+  final String? ecrDistributorCnpj; // CNPJ da distribuidora selecionada
+  final double ecrTaxAdditionPercent; // Adição opcional de tributos (0 a 100%)
+  final Map<String, Map<String, dynamic>> ecrByDistributor; // Persistência por distribuidora
   final double simultaneityRate; // % de simultaneidade (ex: 13.0)
   final double generationFactor; // Fator de geração regional em kWh/kWp (padrão 118.0)
   final bool useDetailedBillingCalc; // Switch: usa Mono/Bi/Tri + Iluminação Pública
@@ -819,6 +835,13 @@ class SolarSettingsModel {
     this.utilityCompany = 'Amazonas Energia',
     this.energyTariff = 1.125,
     this.fioBTariff = 0.28,
+    this.ecrEnabled = false,
+    this.ecrSource = 'auto',
+    this.ecrFactor = 0.524,
+    this.ecrManualValuePerKwh,
+    this.ecrDistributorCnpj,
+    this.ecrTaxAdditionPercent = 0.0,
+    this.ecrByDistributor = const {},
     this.simultaneityRate = 13.0,
     this.generationFactor = 118.0,
     this.useDetailedBillingCalc = false,
@@ -983,6 +1006,8 @@ class SolarSettingsModel {
     String? connectionTypeOverride,
     double? availabilityKwhOverride,
     double? publicLightingOverride,
+    bool ecrEnabled = false,
+    double ecrPerKwh = 0.0,
   }) {
     final list = <EnergyBillYearItem>[];
     final currentYear = DateTime.now().year;
@@ -998,23 +1023,27 @@ class SolarSettingsModel {
     for (int i = 0; i < totalYears; i++) {
       final year = currentYear + i;
 
-      // Com solar: paga taxa de disponibilidade/fio B + consumo não simultâneo residual
+      // Com solar: paga taxa de disponibilidade/fio B + consumo não simultâneo residual + ECR (se ativo e ano >= 2027)
       final directSelfConsumption = monthlyKwh * simRate;
       final gridInjectedKwh = monthlyKwh - directSelfConsumption;
+      final ecrCostThisYear = (ecrEnabled && ecrPerKwh > 0 && year >= 2027)
+          ? (gridInjectedKwh * ecrPerKwh * math.pow(1 + infl, year - 2027))
+          : 0.0;
 
       if (useDetailedBillingCalc) {
         final cipThisYear = baseCipRs * math.pow(1 + infl, i);
         final availThisYear = availKwh * currentTariff;
         final baseWithoutSolar = (monthlyKwh * currentTariff) + cipThisYear;
         final fioBGrowth = math.pow(1 + (infl * 0.7), i);
-        final minBill = (gridInjectedKwh * fioBTariff * 0.55 * fioBGrowth) + availThisYear + cipThisYear;
-        final maxBill = (gridInjectedKwh * fioBTariff * 0.85 * fioBGrowth) + availThisYear + cipThisYear;
+        final minBill = (gridInjectedKwh * fioBTariff * 0.55 * fioBGrowth) + availThisYear + cipThisYear + ecrCostThisYear;
+        final maxBill = (gridInjectedKwh * fioBTariff * 0.85 * fioBGrowth) + availThisYear + cipThisYear + ecrCostThisYear;
 
         list.add(EnergyBillYearItem(
           year: year,
           withSolarMin: minBill,
           withSolarMax: maxBill,
           withoutSolar: baseWithoutSolar,
+          ecrCost: ecrCostThisYear,
         ));
       } else {
         final baseWithoutSolar = monthlyKwh * currentTariff;
@@ -1025,9 +1054,10 @@ class SolarSettingsModel {
 
         list.add(EnergyBillYearItem(
           year: year,
-          withSolarMin: minBill * math.pow(1 + (infl * 0.7), i),
-          withSolarMax: maxBill * math.pow(1 + (infl * 0.7), i),
+          withSolarMin: (minBill * math.pow(1 + (infl * 0.7), i)) + ecrCostThisYear,
+          withSolarMax: (maxBill * math.pow(1 + (infl * 0.7), i)) + ecrCostThisYear,
           withoutSolar: baseWithoutSolar,
+          ecrCost: ecrCostThisYear,
         ));
       }
 
@@ -1042,6 +1072,14 @@ class SolarSettingsModel {
     String? utilityCompany,
     double? energyTariff,
     double? fioBTariff,
+    bool? ecrEnabled,
+    String? ecrSource,
+    double? ecrFactor,
+    double? ecrManualValuePerKwh,
+    bool clearEcrManualValue = false,
+    String? ecrDistributorCnpj,
+    double? ecrTaxAdditionPercent,
+    Map<String, Map<String, dynamic>>? ecrByDistributor,
     double? simultaneityRate,
     double? generationFactor,
     bool? useDetailedBillingCalc,
@@ -1192,6 +1230,13 @@ class SolarSettingsModel {
       utilityCompany: utilityCompany ?? this.utilityCompany,
       energyTariff: energyTariff ?? this.energyTariff,
       fioBTariff: fioBTariff ?? this.fioBTariff,
+      ecrEnabled: ecrEnabled ?? this.ecrEnabled,
+      ecrSource: ecrSource ?? this.ecrSource,
+      ecrFactor: ecrFactor ?? this.ecrFactor,
+      ecrManualValuePerKwh: clearEcrManualValue ? null : (ecrManualValuePerKwh ?? this.ecrManualValuePerKwh),
+      ecrDistributorCnpj: ecrDistributorCnpj ?? this.ecrDistributorCnpj,
+      ecrTaxAdditionPercent: ecrTaxAdditionPercent ?? this.ecrTaxAdditionPercent,
+      ecrByDistributor: ecrByDistributor ?? this.ecrByDistributor,
       simultaneityRate: simultaneityRate ?? this.simultaneityRate,
       generationFactor: generationFactor ?? this.generationFactor,
       useDetailedBillingCalc: useDetailedBillingCalc ?? this.useDetailedBillingCalc,
@@ -1358,6 +1403,13 @@ class SolarSettingsModel {
       'utilityCompany': utilityCompany,
       'energyTariff': energyTariff,
       'fioBTariff': fioBTariff,
+      'ecrEnabled': ecrEnabled,
+      'ecrSource': ecrSource,
+      'ecrFactor': ecrFactor,
+      'ecrManualValuePerKwh': ecrManualValuePerKwh,
+      'ecrDistributorCnpj': ecrDistributorCnpj,
+      'ecrTaxAdditionPercent': ecrTaxAdditionPercent,
+      'ecrByDistributor': ecrByDistributor,
       'simultaneityRate': simultaneityRate,
       'generationFactor': generationFactor,
       'useDetailedBillingCalc': useDetailedBillingCalc,
@@ -1497,6 +1549,20 @@ class SolarSettingsModel {
       utilityCompany: map['utilityCompany'] as String? ?? 'Amazonas Energia',
       energyTariff: (map['energyTariff'] as num?)?.toDouble() ?? 1.125,
       fioBTariff: (map['fioBTariff'] as num?)?.toDouble() ?? 0.28,
+      ecrEnabled: map['ecrEnabled'] as bool? ?? false,
+      ecrSource: map['ecrSource'] as String? ?? 'auto',
+      ecrFactor: (map['ecrFactor'] as num?)?.toDouble() ?? 0.524,
+      ecrManualValuePerKwh: (map['ecrManualValuePerKwh'] as num?)?.toDouble(),
+      ecrDistributorCnpj: map['ecrDistributorCnpj'] as String?,
+      ecrTaxAdditionPercent: (map['ecrTaxAdditionPercent'] as num?)?.toDouble() ?? 0.0,
+      ecrByDistributor: map['ecrByDistributor'] is Map
+          ? (map['ecrByDistributor'] as Map).map(
+              (k, v) => MapEntry(
+                k.toString(),
+                v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{},
+              ),
+            )
+          : const {},
       simultaneityRate: (map['simultaneityRate'] as num?)?.toDouble() ?? 13.0,
       generationFactor: (map['generationFactor'] as num?)?.toDouble() ?? 118.0,
       useDetailedBillingCalc: map['useDetailedBillingCalc'] as bool? ?? false,
@@ -1666,6 +1732,31 @@ class SolarSettingsModel {
       portfolioFooterNote: map['portfolioFooterNote'] as String? ?? 'Projetos executados com engenharia própria e homologação completa.',
       portfolioItemsJson: map['portfolioItemsJson'] as String?,
       pageOrderJson: map['pageOrderJson'] as String?,
+    );
+  }
+
+  /// Retorna o [EcrConfig] ativo para uma distribuidora (ou o global se não houver específico).
+  EcrConfig ecrConfigForDistributor({String? distributorName, String? distributorCnpj}) {
+    final cnpj = distributorCnpj ??
+        EcrDistributorsSeed.findByCnpjOrName(
+          cnpj: ecrDistributorCnpj,
+          name: distributorName ?? utilityCompany,
+        )?.cnpj ??
+        ecrDistributorCnpj;
+    final key = (cnpj != null && cnpj.isNotEmpty)
+        ? cnpj
+        : (distributorName ?? utilityCompany).trim().toLowerCase();
+    final saved = ecrByDistributor[key];
+    if (saved != null && saved.isNotEmpty) {
+      return EcrConfig.fromMap(saved);
+    }
+    return EcrConfig(
+      enabled: ecrEnabled,
+      source: EcrValueSource.fromString(ecrSource),
+      factor: ecrFactor,
+      manualValuePerKwh: ecrManualValuePerKwh,
+      distributorCnpj: cnpj,
+      taxAdditionPercent: ecrTaxAdditionPercent,
     );
   }
 

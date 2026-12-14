@@ -479,7 +479,15 @@ class _WebProposalPageState extends State<WebProposalPage> {
     final generationMonthly = kwp > 0 ? (kwp * 115.0) : 990.0;
     final occupiedArea = modulesCount > 0 ? (modulesCount * 2.58) : 36.4;
     final annualSavings = generationMonthly * _settings.energyTariff * 12.0 * 0.92;
-    final simulation = _settings.calculateYearlySimulation(monthlyKwh: generationMonthly, systemKwp: kwp);
+    final simulation = _settings.calculateYearlySimulation(
+      monthlyKwh: generationMonthly,
+      systemKwp: kwp,
+      connectionTypeOverride: _proposal?.connectionType,
+      availabilityKwhOverride: _proposal?.availabilityKwh,
+      publicLightingOverride: _proposal?.publicLightingValueRs,
+      ecrEnabled: _proposal?.isEcrActive ?? false,
+      ecrPerKwh: _proposal?.ecrValuePerKwh ?? 0.0,
+    );
     final bgImageName = _settings.webBackgroundTemplate;
 
     return Scaffold(
@@ -1174,7 +1182,22 @@ class _WebProposalPageState extends State<WebProposalPage> {
           const SizedBox(height: 20),
 
           // Tabela dos Primeiros 5 Anos de Simulação
-          Text('Projeção das Contas nos Primeiros Anos:', style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.white)),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Projeção das Contas nos Primeiros Anos:', style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.white)),
+              Text(
+                (_proposal?.isEcrActive ?? false)
+                    ? 'Inclui ECR (estimado): R\$ ${(_proposal?.ecrValuePerKwh ?? 0.0).toStringAsFixed(4).replaceAll('.', ',')}/kWh'
+                    : 'Valores não consideram o ECR',
+                style: GoogleFonts.inter(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: (_proposal?.isEcrActive ?? false) ? const Color(0xFFA5B4FC) : const Color(0xFF94A3B8),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 10),
           Container(
             decoration: BoxDecoration(
@@ -1194,7 +1217,11 @@ class _WebProposalPageState extends State<WebProposalPage> {
                   child: Row(
                     children: [
                       Expanded(flex: 2, child: Text('ANO', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF94A3B8)))),
-                      Expanded(flex: 4, child: Text('COM SOLAR (MÊS)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF34D399)))),
+                      if ((_proposal?.isEcrActive ?? false) && (_proposal?.showProjectionWithoutEcr ?? false)) ...[
+                        Expanded(flex: 3, child: Text('COM SOLAR ANTES ECR', style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold, color: const Color(0xFF34D399)))),
+                        Expanded(flex: 3, child: Text('COM SOLAR COM ECR', style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold, color: const Color(0xFFA5B4FC)))),
+                      ] else
+                        Expanded(flex: 4, child: Text('COM SOLAR (MÊS)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF34D399)))),
                       Expanded(flex: 4, child: Text('SEM SOLAR (MÊS)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFFF87171)))),
                       Expanded(flex: 4, child: Text('ECONOMIA ANUAL', textAlign: TextAlign.right, style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white))),
                     ],
@@ -1203,7 +1230,9 @@ class _WebProposalPageState extends State<WebProposalPage> {
                 // Linhas dos Anos
                 ...simulation.take(5).map((item) {
                   final avgWithSolar = (item.withSolarMin + item.withSolarMax) / 2.0;
+                  final avgBeforeEcr = (item.withSolarMinWithoutEcr + item.withSolarMaxWithoutEcr) / 2.0;
                   final annualSaved = (item.withoutSolar - avgWithSolar) * 12.0;
+                  final showBoth = (_proposal?.isEcrActive ?? false) && (_proposal?.showProjectionWithoutEcr ?? false);
 
                   return Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -1213,7 +1242,11 @@ class _WebProposalPageState extends State<WebProposalPage> {
                     child: Row(
                       children: [
                         Expanded(flex: 2, child: Text('${item.year}', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white))),
-                        Expanded(flex: 4, child: Text(_currencyFormat.format(avgWithSolar), style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF34D399)))),
+                        if (showBoth) ...[
+                          Expanded(flex: 3, child: Text(_currencyFormat.format(avgBeforeEcr), style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF34D399)))),
+                          Expanded(flex: 3, child: Text(_currencyFormat.format(avgWithSolar), style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFFA5B4FC)))),
+                        ] else
+                          Expanded(flex: 4, child: Text(_currencyFormat.format(avgWithSolar), style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF34D399)))),
                         Expanded(flex: 4, child: Text(_currencyFormat.format(item.withoutSolar), style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFFF87171)))),
                         Expanded(flex: 4, child: Text(_currencyFormat.format(annualSaved), textAlign: TextAlign.right, style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white))),
                       ],

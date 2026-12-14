@@ -33,6 +33,10 @@ import 'widgets/proposal_product_picker_dialog.dart';
 import 'widgets/proposal_kanban_view.dart';
 import '../../solar_designer/presentation/solar_roof_designer_dialog.dart';
 import '../../solar_designer/domain/models/roof_study_model.dart';
+import '../../solar_ecr/data/ecr_distributors_seed.dart';
+import '../../solar_ecr/data/repositories/ecr_repository.dart';
+import '../../solar_ecr/domain/models/ecr_models.dart';
+import '../../solar_ecr/domain/services/ecr_calculator_service.dart';
 import '../../solar_designer/data/repositories/roof_study_repository.dart';
 import '../../solar_designer/data/services/solar_study_pdf_service.dart';
 import 'widgets/proposal_roof_study_picker_dialog.dart';
@@ -1975,6 +1979,17 @@ class _ProposalFormCardState extends State<_ProposalFormCard> {
   // Switch para exibir valores de Equipamento e Serviços separados
   bool _showSeparatedPricing = false;
 
+  // Estado ECR 2027+ por proposta
+  bool _ecrEnabled = false;
+  String _ecrSource = 'auto';
+  double _ecrFactor = 0.524;
+  double _ecrTaxAdditionPercent = 0.0;
+  String? _ecrDistributorName;
+  String? _ecrDistributorCnpj;
+  bool _showProjectionWithoutEcr = false;
+  final _ecrValueCtrl = TextEditingController();
+  List<EcrDistributorTariff> _ecrCatalog = EcrDistributorsSeed.defaultTariffs;
+
   bool _isModuleOrInverterComponent(String text) {
     final lower = text.toLowerCase();
 
@@ -2091,6 +2106,16 @@ class _ProposalFormCardState extends State<_ProposalFormCard> {
       _availabilityKwh = p.availabilityKwh;
       _publicLightingValueRs = p.publicLightingValueRs;
       _showSeparatedPricing = p.showSeparatedPricing;
+      _ecrEnabled = p.isEcrActive;
+      _ecrSource = p.ecrSource ?? 'auto';
+      _ecrFactor = p.ecrFactor ?? 0.524;
+      _ecrTaxAdditionPercent = p.ecrTaxAdditionPercent ?? 0.0;
+      _ecrDistributorName = p.ecrDistributorName;
+      _ecrDistributorCnpj = p.ecrDistributorCnpj;
+      _showProjectionWithoutEcr = p.showProjectionWithoutEcr;
+      if (p.ecrValuePerKwh != null) {
+        _ecrValueCtrl.text = p.ecrValuePerKwh!.toStringAsFixed(4).replaceAll('.', ',');
+      }
       _isPublicForCompany = p.isPublicForCompany;
       _sharedWithUserIds = List<String>.from(p.sharedWithUserIds);
       if (p.roofStudyId != null && p.roofStudyId!.isNotEmpty) {
@@ -2228,15 +2253,58 @@ class _ProposalFormCardState extends State<_ProposalFormCard> {
         userId: user?.uid,
       );
       final solarCfg = await SolarSettingsService.loadSettings(companyId: cid);
+      List<EcrDistributorTariff> catalog = EcrDistributorsSeed.defaultTariffs;
+      try {
+        catalog = await EcrRepository.loadDistributors();
+      } catch (_) {}
       if (mounted) {
         setState(() {
           _currentUser = user;
           _companyId = cid;
           _preferredSector = sector;
           _solarSettings = solarCfg;
+          _ecrCatalog = catalog;
           _connectionType ??= solarCfg.defaultConnectionType;
           _availabilityKwh ??= solarCfg.availabilityKwhForType(_connectionType);
           _publicLightingValueRs ??= solarCfg.defaultPublicLightingRs;
+          if (widget.proposal == null) {
+            final distCfg = solarCfg.ecrConfigForDistributor(
+              distributorName: solarCfg.utilityCompany,
+              distributorCnpj: solarCfg.ecrDistributorCnpj,
+            );
+            _ecrEnabled = distCfg.enabled;
+            _ecrSource = distCfg.source.code;
+            _ecrFactor = distCfg.factor;
+            _ecrTaxAdditionPercent = distCfg.taxAdditionPercent;
+            _ecrDistributorName = solarCfg.utilityCompany;
+            _ecrDistributorCnpj = distCfg.distributorCnpj;
+            final resolved = EcrCalculatorService.resolveEcrPerKwh(
+              enabled: true,
+              source: distCfg.source,
+              factor: distCfg.factor,
+              manualValuePerKwh: distCfg.manualValuePerKwh,
+              distributorCnpj: distCfg.distributorCnpj,
+              distributorName: solarCfg.utilityCompany,
+              catalog: catalog,
+              generationClass: EcrGenerationClass.gd2,
+              year: DateTime.now().year >= 2027 ? DateTime.now().year : 2027,
+              taxAdditionPercent: distCfg.taxAdditionPercent,
+            );
+            _ecrValueCtrl.text = resolved.ecrPerKwh.toStringAsFixed(4).replaceAll('.', ',');
+          } else if (_ecrValueCtrl.text.trim().isEmpty) {
+            final resolved = EcrCalculatorService.resolveEcrPerKwh(
+              enabled: true,
+              source: EcrValueSource.fromString(_ecrSource),
+              factor: _ecrFactor,
+              distributorCnpj: _ecrDistributorCnpj ?? solarCfg.ecrDistributorCnpj,
+              distributorName: _ecrDistributorName ?? solarCfg.utilityCompany,
+              catalog: catalog,
+              generationClass: EcrGenerationClass.gd2,
+              year: 2027,
+              taxAdditionPercent: _ecrTaxAdditionPercent,
+            );
+            _ecrValueCtrl.text = resolved.ecrPerKwh.toStringAsFixed(4).replaceAll('.', ',');
+          }
         });
       }
     } catch (_) {}
@@ -2825,60 +2893,227 @@ class _ProposalFormCardState extends State<_ProposalFormCard> {
       availabilityKwh: _availabilityKwh,
       publicLightingValueRs: _publicLightingValueRs,
       showSeparatedPricing: _showSeparatedPricing,
+      ecrEnabled: _ecrEnabled,
+      ecrValuePerKwh: _parsedEcrValue(),
+      ecrSource: _ecrSource,
+      ecrFactor: _ecrFactor,
+      ecrDistributorName: _ecrDistributorName ?? _solarSettings?.utilityCompany,
+      ecrDistributorCnpj: _ecrDistributorCnpj ?? _solarSettings?.ecrDistributorCnpj,
+      ecrTaxAdditionPercent: _ecrTaxAdditionPercent,
+      showProjectionWithoutEcr: _showProjectionWithoutEcr,
       createdAt: widget.proposal?.createdAt ?? DateTime.now(),
       updatedAt: DateTime.now(),
     );
+  }
+
+  double _parsedEcrValue() {
+    final parsed = double.tryParse(_ecrValueCtrl.text.replaceAll(',', '.').trim());
+    if (parsed != null && parsed >= 0) return parsed;
+    final resolved = EcrCalculatorService.resolveEcrPerKwh(
+      enabled: true,
+      source: EcrValueSource.fromString(_ecrSource),
+      factor: _ecrFactor,
+      distributorCnpj: _ecrDistributorCnpj ?? _solarSettings?.ecrDistributorCnpj,
+      distributorName: _ecrDistributorName ?? _solarSettings?.utilityCompany,
+      catalog: _ecrCatalog,
+      generationClass: EcrGenerationClass.gd2,
+      year: 2027,
+      taxAdditionPercent: _ecrTaxAdditionPercent,
+    );
+    return resolved.ecrPerKwh;
   }
 
   Widget _buildBillingParamsCard(bool isDark) {
     final conn = _connectionType ?? _solarSettings?.defaultConnectionType ?? 'Bifásico';
     final avail = _availabilityKwh ?? _solarSettings?.availabilityKwhForType(conn) ?? 50.0;
     final cip = _publicLightingValueRs ?? _solarSettings?.defaultPublicLightingRs ?? 45.0;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF0FDF4),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFF86EFAC)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.electric_meter_outlined, color: Color(0xFF10B981), size: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Cálculo Detalhado (Mono/Bi/Tri + Iluminação Pública)',
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : const Color(0xFF0F172A),
-                  ),
+    final solarItems = _items.where((i) => i.isSolarPlant).toList();
+    final totalGenKwh = solarItems.fold<double>(0.0, (sum, i) => sum + ((i.estimatedMonthlyKwh ?? 0.0) * i.quantity));
+    final cfg = _solarSettings ?? const SolarSettingsModel();
+    final ecrPerKwh = _ecrEnabled ? _parsedEcrValue() : 0.0;
+    final simResult = totalGenKwh > 0
+        ? EcrCalculatorService.simulateProposal(
+            consumoKwh: totalGenKwh,
+            autoconsumoKwh: totalGenKwh * (cfg.simultaneityRate / 100.0),
+            availableCreditsKwh: totalGenKwh * (1.0 - (cfg.simultaneityRate / 100.0)),
+            tarifaCheia: cfg.energyTariff,
+            fioBEfetivo: cfg.fioBTariff * EcrCalculatorService.fioBPercentForYear(2027),
+            ecrPerKwh: ecrPerKwh,
+            fixedItemsRs: cip,
+            availabilityKwh: cfg.useDetailedBillingCalc ? avail.round() : 0,
+          )
+        : null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF0FDF4),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFF86EFAC)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.electric_meter_outlined, color: Color(0xFF10B981), size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Cálculo Detalhado (Mono/Bi/Tri + Iluminação Pública)',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Padrão: $conn (${avail.toStringAsFixed(0)} kWh)  •  Ilum. Pública: R\$ ${cip.toStringAsFixed(2).replaceAll('.', ',')}',
+                      style: GoogleFonts.inter(
+                        fontSize: 11.5,
+                        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  'Padrão: $conn (${avail.toStringAsFixed(0)} kWh)  •  Ilum. Pública: R\$ ${cip.toStringAsFixed(2).replaceAll('.', ',')}',
-                  style: GoogleFonts.inter(
-                    fontSize: 11.5,
-                    color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569),
+              ),
+              TextButton.icon(
+                onPressed: _openBillingParamsDialog,
+                icon: const Icon(Icons.tune_rounded, size: 16),
+                label: const Text('Editar'),
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFF059669),
+                  textStyle: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: _ecrEnabled
+                ? (isDark ? const Color(0xFF1E1B4B) : const Color(0xFFEEF2FF))
+                : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC)),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: _ecrEnabled
+                  ? const Color(0xFF6366F1)
+                  : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.bolt_rounded,
+                    color: _ecrEnabled ? const Color(0xFF6366F1) : const Color(0xFF64748B),
+                    size: 20,
                   ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Calcular com ECR (2027+)',
+                          style: GoogleFonts.inter(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          ),
+                        ),
+                        Text(
+                          _ecrEnabled
+                              ? 'LIGADO — Inclui ECR estimado na conta Com Solar e no payback.'
+                              : 'DESLIGADO — Cálculo padrão sem ECR.',
+                          style: GoogleFonts.inter(
+                            fontSize: 11,
+                            color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: _ecrEnabled,
+                    activeThumbColor: const Color(0xFF6366F1),
+                    onChanged: (v) => setState(() => _ecrEnabled = v),
+                  ),
+                ],
+              ),
+              if (_ecrEnabled) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    SizedBox(
+                      width: 170,
+                      child: TextFormField(
+                        controller: _ecrValueCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        onChanged: (_) => setState(() {}),
+                        style: GoogleFonts.inter(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                        ),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          labelText: 'ECR (R\$/kWh)',
+                          hintText: '0,0000',
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    if (simResult != null)
+                      Expanded(
+                        child: Text(
+                          'Com Solar: R\$ ${simResult.comSolar.toStringAsFixed(2).replaceAll('.', ',')}/mês  •  '
+                          'Economia: R\$ ${simResult.economiaRs.toStringAsFixed(2).replaceAll('.', ',')}/mês'
+                          ' (ECR: R\$ ${simResult.ecrAmountRs.toStringAsFixed(2).replaceAll('.', ',')})',
+                          style: GoogleFonts.inter(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? const Color(0xFFC7D2FE) : const Color(0xFF4338CA),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Mostrar projeção sem ECR (comparativo: Antes ECR × Com ECR)',
+                        style: GoogleFonts.inter(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF334155),
+                        ),
+                      ),
+                    ),
+                    Switch(
+                      value: _showProjectionWithoutEcr,
+                      activeThumbColor: const Color(0xFF6366F1),
+                      onChanged: (v) => setState(() => _showProjectionWithoutEcr = v),
+                    ),
+                  ],
                 ),
               ],
-            ),
+            ],
           ),
-          TextButton.icon(
-            onPressed: _openBillingParamsDialog,
-            icon: const Icon(Icons.tune_rounded, size: 16),
-            label: const Text('Editar'),
-            style: TextButton.styleFrom(
-              foregroundColor: const Color(0xFF059669),
-              textStyle: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -3129,6 +3364,14 @@ class _ProposalFormCardState extends State<_ProposalFormCard> {
           availabilityKwh: _availabilityKwh,
           publicLightingValueRs: _publicLightingValueRs,
           showSeparatedPricing: _showSeparatedPricing,
+          ecrEnabled: _ecrEnabled,
+          ecrValuePerKwh: _parsedEcrValue(),
+          ecrSource: _ecrSource,
+          ecrFactor: _ecrFactor,
+          ecrDistributorName: _ecrDistributorName ?? _solarSettings?.utilityCompany,
+          ecrDistributorCnpj: _ecrDistributorCnpj ?? _solarSettings?.ecrDistributorCnpj,
+          ecrTaxAdditionPercent: _ecrTaxAdditionPercent,
+          showProjectionWithoutEcr: _showProjectionWithoutEcr,
           isPublicForCompany: _isPublicForCompany,
           sharedWithUserIds: _sharedWithUserIds,
         );
@@ -3161,6 +3404,14 @@ class _ProposalFormCardState extends State<_ProposalFormCard> {
           availabilityKwh: _availabilityKwh,
           publicLightingValueRs: _publicLightingValueRs,
           showSeparatedPricing: _showSeparatedPricing,
+          ecrEnabled: _ecrEnabled,
+          ecrValuePerKwh: _parsedEcrValue(),
+          ecrSource: _ecrSource,
+          ecrFactor: _ecrFactor,
+          ecrDistributorName: _ecrDistributorName ?? _solarSettings?.utilityCompany,
+          ecrDistributorCnpj: _ecrDistributorCnpj ?? _solarSettings?.ecrDistributorCnpj,
+          ecrTaxAdditionPercent: _ecrTaxAdditionPercent,
+          showProjectionWithoutEcr: _showProjectionWithoutEcr,
           isPublicForCompany: _isPublicForCompany,
           sharedWithUserIds: _sharedWithUserIds,
         );

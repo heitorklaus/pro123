@@ -1,14 +1,19 @@
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 import '../../app/theme/app_colors.dart';
+import '../../auth/domain/models/user_model.dart';
 import '../../proposals/data/services/solar_proposal_pdf_service.dart';
 import '../../proposals/domain/models/proposal_item_model.dart';
 import '../../proposals/domain/models/proposal_model.dart';
 import '../../proposals/presentation/web_proposal_page.dart';
+import '../../solar_ecr/data/ecr_distributors_seed.dart';
+import '../../solar_ecr/domain/models/ecr_models.dart';
+import '../../solar_ecr/presentation/widgets/ecr_config_card.dart';
 import '../data/services/ai_agent_settings_service.dart';
 import '../data/services/ai_usage_telemetry_service.dart';
 import '../data/services/bcb_interest_rate_service.dart';
@@ -53,6 +58,8 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
   final _defaultCipCtrl = TextEditingController();
   bool _useDetailedBillingCalc = false;
   String _defaultConnectionType = 'Bifásico';
+  EcrConfig _ecrConfig = const EcrConfig();
+  Map<String, Map<String, dynamic>> _ecrByDistributor = {};
   final _sunHoursCtrl = TextEditingController();
   final _projectionYearsCtrl = TextEditingController();
 
@@ -123,6 +130,15 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
   static const _popularUtilities = [
     'Amazonas Energia',
     'Energisa',
+    'Energisa Mato Grosso (EMT)',
+    'Energisa Mato Grosso do Sul (EMS)',
+    'Energisa Tocantins (ETO)',
+    'Energisa Rondônia (ERO)',
+    'Energisa Acre (EAC)',
+    'Energisa Paraíba (EPB)',
+    'Energisa Sergipe (ESE)',
+    'Energisa Sul-Sudeste (ESS)',
+    'Energisa Minas Rio (EMR)',
     'Enel SP',
     'Enel RJ',
     'Enel CE',
@@ -130,15 +146,24 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
     'CPFL Piratininga',
     'CPFL Santa Cruz',
     'Cemig',
+    'Celesc',
     'Copel',
+    'Light',
+    'RGE',
+    'EDP SP',
+    'EDP ES',
     'Equatorial MA',
     'Equatorial PA',
     'Equatorial PI',
     'Equatorial AL',
     'Equatorial GO',
+    'CEEE Equatorial',
+    'CEA Equatorial',
     'Neoenergia Coelba',
     'Neoenergia Elektro',
     'Neoenergia Pernambuco',
+    'Neoenergia Brasília',
+    'Neoenergia Cosern',
     'Neoenergia Cosern',
     'Neoenergia Brasília',
     'Light',
@@ -198,6 +223,11 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
       _generationFactorCtrl.text = loaded.generationFactor.toStringAsFixed(1).replaceAll('.', ',');
       _useDetailedBillingCalc = loaded.useDetailedBillingCalc;
       _defaultConnectionType = loaded.defaultConnectionType;
+      _ecrByDistributor = Map<String, Map<String, dynamic>>.from(loaded.ecrByDistributor);
+      _ecrConfig = loaded.ecrConfigForDistributor(
+        distributorName: loaded.utilityCompany,
+        distributorCnpj: loaded.ecrDistributorCnpj,
+      );
       _monoAvailCtrl.text = loaded.monoAvailabilityKwh.toStringAsFixed(0);
       _biAvailCtrl.text = loaded.biAvailabilityKwh.toStringAsFixed(0);
       _triAvailCtrl.text = loaded.triAvailabilityKwh.toStringAsFixed(0);
@@ -396,6 +426,15 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
         generationFactor: parseD(_generationFactorCtrl.text, 118.0),
         useDetailedBillingCalc: _useDetailedBillingCalc,
         defaultConnectionType: _defaultConnectionType,
+        ecrEnabled: _ecrConfig.enabled,
+        ecrSource: _ecrConfig.source.code,
+        ecrFactor: _ecrConfig.factor,
+        ecrManualValuePerKwh: _ecrConfig.manualValuePerKwh,
+        clearEcrManualValue: _ecrConfig.manualValuePerKwh == null,
+        ecrDistributorCnpj: _ecrConfig.distributorCnpj ??
+            EcrDistributorsSeed.findByCnpjOrName(name: _utilityCtrl.text)?.cnpj,
+        ecrTaxAdditionPercent: _ecrConfig.taxAdditionPercent,
+        ecrByDistributor: _buildUpdatedEcrByDistributor(),
         monoAvailabilityKwh: parseD(_monoAvailCtrl.text, 30.0),
         biAvailabilityKwh: parseD(_biAvailCtrl.text, 50.0),
         triAvailabilityKwh: parseD(_triAvailCtrl.text, 100.0),
@@ -491,6 +530,44 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
         _editorTick.value++;
       }
     }
+  }
+
+  String _distributorKey(String utilityName, String? cnpj) {
+    final resolvedCnpj = (cnpj != null && cnpj.isNotEmpty)
+        ? cnpj
+        : EcrDistributorsSeed.findByCnpjOrName(name: utilityName)?.cnpj;
+    if (resolvedCnpj != null && resolvedCnpj.isNotEmpty) return resolvedCnpj;
+    return utilityName.trim().toLowerCase();
+  }
+
+  void _syncEcrForUtility(String utilityName) {
+    final match = EcrDistributorsSeed.findByCnpjOrName(name: utilityName);
+    final key = _distributorKey(utilityName, match?.cnpj);
+    final saved = key.isNotEmpty ? _ecrByDistributor[key] : null;
+    setState(() {
+      if (saved != null && saved.isNotEmpty) {
+        _ecrConfig = EcrConfig.fromMap(saved);
+      } else {
+        _ecrConfig = EcrConfig(
+          enabled: _ecrConfig.enabled,
+          source: _ecrConfig.source,
+          factor: _ecrConfig.factor,
+          manualValuePerKwh: _ecrConfig.manualValuePerKwh,
+          distributorCnpj: match?.cnpj,
+          distributorName: utilityName,
+          taxAdditionPercent: _ecrConfig.taxAdditionPercent,
+        );
+      }
+    });
+  }
+
+  Map<String, Map<String, dynamic>> _buildUpdatedEcrByDistributor() {
+    final nextMap = Map<String, Map<String, dynamic>>.from(_ecrByDistributor);
+    final key = _distributorKey(_utilityCtrl.text, _ecrConfig.distributorCnpj);
+    if (key.isNotEmpty) {
+      nextMap[key] = _ecrConfig.toMap();
+    }
+    return nextMap;
   }
 
   void _previewWebProposal() {
@@ -906,6 +983,7 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
               onSelected: (val) {
                 if (val != 'Outra Concessionária (Personalizada)') {
                   _utilityCtrl.text = val;
+                  _syncEcrForUtility(val);
                 }
               },
               fieldViewBuilder: (context, textEditingController, focusNode, onFieldSubmitted) {
@@ -917,7 +995,10 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
                 return TextFormField(
                   controller: textEditingController,
                   focusNode: focusNode,
-                  onChanged: (v) => _utilityCtrl.text = v,
+                  onChanged: (v) {
+                    _utilityCtrl.text = v;
+                    _syncEcrForUtility(v);
+                  },
                   decoration: const InputDecoration(
                     hintText: 'Ex: Amazonas Energia, Energisa, Enel, CPFL, Cemig...',
                     prefixIcon: Icon(Icons.business_rounded, color: Color(0xFF64748B)),
@@ -1111,6 +1192,29 @@ class _SolarSettingsViewState extends State<SolarSettingsView> with SingleTicker
                   ],
                 ],
               ),
+            ),
+
+            const SizedBox(height: 18),
+            EcrConfigCard(
+              config: _ecrConfig,
+              distributorName: _utilityCtrl.text,
+              distributorCnpj: _ecrConfig.distributorCnpj ??
+                  EcrDistributorsSeed.findByCnpjOrName(name: _utilityCtrl.text)?.cnpj,
+              generationClass: EcrGenerationClass.gd2,
+              referenceYear: 2027,
+              isMasterUser: UserModel.isMasterEmail(FirebaseAuth.instance.currentUser?.email),
+              currentUserEmail: FirebaseAuth.instance.currentUser?.email,
+              helpText: 'Define o padrão da empresa para novas propostas a partir de 2027. Você ainda poderá ligar/desligar por proposta.',
+              onChanged: (next) {
+                setState(() {
+                  _ecrConfig = next;
+                  final key = _distributorKey(_utilityCtrl.text, next.distributorCnpj);
+                  if (key.isNotEmpty) {
+                    _ecrByDistributor[key] = next.toMap();
+                  }
+                });
+              },
+              onSave: (_) => _saveSettings(),
             ),
 
             const SizedBox(height: 24),

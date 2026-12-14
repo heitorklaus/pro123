@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -8,6 +9,11 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../auth/domain/models/user_model.dart';
 import '../../finance/domain/models/financial_entry_model.dart';
 import '../../finance/presentation/finance_view.dart';
+import '../../solar_ecr/data/ecr_distributors_seed.dart';
+import '../../solar_ecr/data/repositories/ecr_repository.dart';
+import '../../solar_ecr/domain/models/ecr_models.dart';
+import '../../solar_ecr/domain/services/ecr_calculator_service.dart';
+import '../../solar_ecr/presentation/widgets/ecr_config_card.dart';
 import '../data/repositories/solar_credit_repository.dart';
 import '../data/services/gemini_gd_bill_explosion_service.dart';
 import '../data/services/solar_credit_boleto_pdf_service.dart';
@@ -43,6 +49,73 @@ class _SolarCreditsViewState extends State<SolarCreditsView> {
   SolarCreditBeneficiaryModel? _selectedBeneficiary;
   SolarGeneratorPlantModel? _selectedPlant;
   SolarCreditBillModel? _editingBill;
+
+  // Estado ECR 2027+ do módulo Créditos Solares (GD)
+  EcrConfig _ecrConfig = const EcrConfig();
+  EcrAbsorber _ecrAbsorber = EcrAbsorber.eu;
+  double _ecrMySharePercent = 50.0;
+  bool _showEcrPanel = false;
+  List<EcrDistributorTariff> _ecrCatalog = EcrDistributorsSeed.defaultTariffs;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCreditsEcrSettings();
+  }
+
+  Future<void> _loadCreditsEcrSettings() async {
+    try {
+      final catalog = await EcrRepository.loadDistributors();
+      final doc = await FirebaseFirestore.instance
+          .collection('solar_credit_settings')
+          .doc('global')
+          .get();
+      if (!mounted) return;
+      setState(() {
+        _ecrCatalog = catalog;
+        if (doc.exists && doc.data() != null) {
+          final data = doc.data()!;
+          _ecrConfig = EcrConfig.fromMap(data);
+          _ecrAbsorber = EcrAbsorber.fromString(data['absorber'] as String?);
+          _ecrMySharePercent =
+              ((data['mySharePercent'] as num?)?.toDouble() ?? 50.0)
+                  .clamp(0.0, 100.0);
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveCreditsEcrSettings() async {
+    try {
+      await FirebaseFirestore.instance
+          .collection('solar_credit_settings')
+          .doc('global')
+          .set({
+        ..._ecrConfig.toMap(),
+        'absorber': _ecrAbsorber.code,
+        'mySharePercent': _ecrMySharePercent,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Configuração de ECR (Créditos GD) salva!'),
+            backgroundColor: Color(0xFF10B981),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao salvar ECR: $e'),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    }
+  }
 
   // Controllers do Lançamento
   final _refMonthCtrl = TextEditingController(text: 'Outubro / 2026');
@@ -181,8 +254,97 @@ class _SolarCreditsViewState extends State<SolarCreditsView> {
     return v.clamp(0.0, 100.0);
   }
 
-  double get _calculatedSolarCompanyAmountRs =>
-      _netCompensatedCreditRs * (1.0 - (_clientDiscountPercent / 100.0));
+  EcrGenerationClass _effectiveGenerationClass([SolarGeneratorPlantModel? plant]) {
+    final p = plant ?? _selectedPlant;
+    if (p == null) return EcrGenerationClass.gd2;
+    switch (p.regime) {
+      case GdRegime.gd1:
+        return EcrGenerationClass.gd1;
+      case GdRegime.gd2:
+        return EcrGenerationClass.gd2;
+      case GdRegime.gd3:
+        return EcrGenerationClass.gd3;
+    }
+  }
+
+  ({bool enabled, double ecrPerKwh, EcrAbsorber absorber, double myShareFraction, double ecrTotalRs, double ecrClientShareRs, double ecrMyShareRs, EcrCreditsSimulationResult? sim})
+      _currentBillEcrSimulation() {
+    final ben = _selectedBeneficiary;
+    final effectiveCfg = EcrCalculatorService.resolveEffectiveCreditsConfig(
+      moduleConfig: _ecrConfig,
+      clientEnabled: ben?.ecrOverrideEnabled,
+      clientSource: ben?.ecrOverrideSource != null
+          ? EcrValueSource.fromString(ben!.ecrOverrideSource)
+          : null,
+      clientManualValue: ben?.ecrOverrideManualValuePerKwh,
+    );
+    final absorber = ben?.ecrOverrideAbsorber != null
+        ? EcrAbsorber.fromString(ben!.ecrOverrideAbsorber)
+        : _ecrAbsorber;
+    final myShareFraction = ((ben?.ecrOverrideMySharePercent ?? _ecrMySharePercent) / 100.0)
+        .clamp(0.0, 1.0);
+
+    if (!effectiveCfg.enabled) {
+      return (
+        enabled: false,
+        ecrPerKwh: 0.0,
+        absorber: absorber,
+        myShareFraction: myShareFraction,
+        ecrTotalRs: 0.0,
+        ecrClientShareRs: 0.0,
+        ecrMyShareRs: 0.0,
+        sim: null,
+      );
+    }
+
+    final resolved = EcrCalculatorService.resolveEcrPerKwh(
+      enabled: true,
+      source: effectiveCfg.source,
+      factor: effectiveCfg.factor,
+      manualValuePerKwh: effectiveCfg.manualValuePerKwh,
+      distributorCnpj: effectiveCfg.distributorCnpj,
+      catalog: _ecrCatalog,
+      generationClass: _effectiveGenerationClass(),
+      year: 2027,
+      taxAdditionPercent: effectiveCfg.taxAdditionPercent,
+    );
+    final consTariff = _explodedBill?.consumptionUnitTariff ?? 1.194080;
+    final compKwh = _totalInjectedKwh > 0
+        ? _totalInjectedKwh
+        : (consTariff > 0 ? _netCompensatedCreditRs / consTariff : 0.0);
+    final sim = EcrCalculatorService.simulateCredits(
+      compensatedKwh: compKwh,
+      tarifaCheia: consTariff,
+      desagioFraction: _clientDiscountPercent / 100.0,
+      fioBEfetivo: _explodedBill?.gdAdjustmentTariff ?? 0.0,
+      ecrPerKwh: resolved.ecrPerKwh,
+      absorber: absorber,
+      myShareFraction: myShareFraction,
+      desagioSobreTarifaCheia: false,
+    );
+    final effectiveMyFrac = absorber == EcrAbsorber.eu
+        ? 1.0
+        : (absorber == EcrAbsorber.cliente ? 0.0 : myShareFraction);
+    final myPart = (sim.ecrTotalRs * effectiveMyFrac);
+    final clientPart = (sim.ecrTotalRs - myPart).clamp(0.0, double.infinity);
+    return (
+      enabled: true,
+      ecrPerKwh: resolved.ecrPerKwh,
+      absorber: absorber,
+      myShareFraction: myShareFraction,
+      ecrTotalRs: sim.ecrTotalRs,
+      ecrClientShareRs: clientPart,
+      ecrMyShareRs: myPart,
+      sim: sim,
+    );
+  }
+
+  double get _calculatedSolarCompanyAmountRs {
+    final base = _netCompensatedCreditRs * (1.0 - (_clientDiscountPercent / 100.0));
+    final ecr = _currentBillEcrSimulation();
+    if (!ecr.enabled || ecr.sim == null) return base;
+    return (base + ecr.ecrClientShareRs).clamp(0.0, double.infinity);
+  }
 
   double get _effectiveSolarCompanyAmountRs {
     if (_useCustomSolarAmount && _customSolarAmountCtrl.text.trim().isNotEmpty) {
@@ -445,6 +607,14 @@ class _SolarCreditsViewState extends State<SolarCreditsView> {
           ? null
           : _paymentLinkCtrl.text.trim(),
       paymentStatus: _editingBill?.paymentStatus ?? 'pending',
+      ecrEnabled: _currentBillEcrSimulation().enabled,
+      ecrValuePerKwh: _currentBillEcrSimulation().ecrPerKwh,
+      ecrTotalRs: _currentBillEcrSimulation().ecrTotalRs,
+      ecrClientShareRs: _currentBillEcrSimulation().ecrClientShareRs,
+      ecrMyShareRs: _currentBillEcrSimulation().ecrMyShareRs,
+      ecrAbsorber: _currentBillEcrSimulation().enabled
+          ? _currentBillEcrSimulation().absorber.code
+          : null,
       createdAt: _editingBill?.createdAt ?? now,
       updatedAt: now,
     );
@@ -549,6 +719,41 @@ class _SolarCreditsViewState extends State<SolarCreditsView> {
 
   @override
   Widget build(BuildContext context) {
+    if (!UserModel.isMasterEmail(widget.currentUser?.email)) {
+      return Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 460),
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: _cardBg,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: _borderColor),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.lock_outline_rounded, size: 42, color: Color(0xFFEF4444)),
+              const SizedBox(height: 12),
+              Text(
+                'Acesso restrito ao Administrador Master',
+                style: GoogleFonts.outfit(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                  color: _textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'O módulo Gestão de Créditos Solares (GD) é exclusivo da conta master.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(fontSize: 13, color: _textSecondary),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         return SizedBox(
@@ -637,6 +842,266 @@ class _SolarCreditsViewState extends State<SolarCreditsView> {
   // ═══════════════════════════════════════════════════════════════════════════
   // CABEÇALHO SUPERIOR E SELETOR DE ABAS
   // ═══════════════════════════════════════════════════════════════════════════
+  Widget _buildPortfolioEcrSummarySection(
+    List<SolarGeneratorPlantModel> plants,
+    List<SolarCreditBeneficiaryModel> beneficiaries,
+    List<SolarCreditBillModel> bills,
+  ) {
+    final unclassifiedPlants = plants.where((p) => p.generationClass == null).toList();
+    final totalSemEcr = bills.fold<double>(
+      0.0,
+      (acc, b) => acc + b.netCompensatedCreditRs * (1.0 - (b.clientDiscountPercent / 100.0)),
+    );
+    final totalEcrCarteira = bills.fold<double>(0.0, (acc, b) {
+      if (b.ecrEnabled && b.ecrTotalRs > 0) return acc + b.ecrTotalRs;
+      if (!_ecrConfig.enabled) return acc;
+      final ben = beneficiaries.where((x) => x.id == b.beneficiaryId).firstOrNull;
+      final resolved = EcrCalculatorService.resolveEcrPerKwh(
+        enabled: true,
+        source: ben?.ecrOverrideSource != null
+            ? EcrValueSource.fromString(ben!.ecrOverrideSource)
+            : _ecrConfig.source,
+        factor: ben?.ecrOverrideFactor ?? _ecrConfig.factor,
+        manualValuePerKwh: ben?.ecrOverrideManualValuePerKwh ?? _ecrConfig.manualValuePerKwh,
+        distributorCnpj: _ecrConfig.distributorCnpj,
+        catalog: _ecrCatalog,
+        generationClass: b.generatorRegime == GdRegime.gd1
+            ? EcrGenerationClass.gd1
+            : (b.generatorRegime == GdRegime.gd3 ? EcrGenerationClass.gd3 : EcrGenerationClass.gd2),
+        year: 2027,
+        taxAdditionPercent: _ecrConfig.taxAdditionPercent,
+      );
+      return acc + (b.totalInjectedKwh * resolved.ecrPerKwh);
+    });
+    final totalMeuLiquido = bills.fold<double>(0.0, (acc, b) {
+      final base = b.netCompensatedCreditRs * (1.0 - (b.clientDiscountPercent / 100.0));
+      if (b.ecrEnabled) return acc + (base - b.ecrMyShareRs).clamp(0.0, double.infinity);
+      if (!_ecrConfig.enabled) return acc + base;
+      final myFrac = _ecrAbsorber == EcrAbsorber.eu
+          ? 1.0
+          : (_ecrAbsorber == EcrAbsorber.cliente ? 0.0 : (_ecrMySharePercent / 100.0));
+      final ben = beneficiaries.where((x) => x.id == b.beneficiaryId).firstOrNull;
+      final resolved = EcrCalculatorService.resolveEcrPerKwh(
+        enabled: true,
+        source: _ecrConfig.source,
+        factor: _ecrConfig.factor,
+        manualValuePerKwh: _ecrConfig.manualValuePerKwh,
+        distributorCnpj: _ecrConfig.distributorCnpj,
+        catalog: _ecrCatalog,
+        generationClass: b.generatorRegime == GdRegime.gd1
+            ? EcrGenerationClass.gd1
+            : (b.generatorRegime == GdRegime.gd3 ? EcrGenerationClass.gd3 : EcrGenerationClass.gd2),
+        year: 2027,
+        taxAdditionPercent: _ecrConfig.taxAdditionPercent,
+      );
+      final myPart = b.totalInjectedKwh * resolved.ecrPerKwh * myFrac;
+      return acc + (base - myPart).clamp(0.0, double.infinity);
+    });
+    final totalEconomiaClientes = bills.fold<double>(0.0, (acc, b) => acc + b.monthlySavingsRs);
+    final currentEcr = _currentBillEcrSimulation();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (unclassifiedPlants.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.45)),
+            ),
+            child: Text(
+              '⚠️ ${unclassifiedPlants.length} usina(s) sem classificação GD explícita (${unclassifiedPlants.map((p) => p.name).join(', ')}) — simulando como GD II.',
+              style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFFFBBF24)),
+            ),
+          ),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: _isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: _ecrConfig.enabled ? const Color(0xFF6366F1) : _borderColor,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 8,
+                    children: [
+                      _miniPortfolioKpi('Carteira Sem ECR', _currencyFmt.format(totalSemEcr), _textPrimary),
+                      _miniPortfolioKpi(
+                        'ECR Carteira (2027+)',
+                        _currencyFmt.format(totalEcrCarteira),
+                        _ecrConfig.enabled ? const Color(0xFF818CF8) : _textSecondary,
+                      ),
+                      _miniPortfolioKpi(
+                        'Seu Líquido Real',
+                        _currencyFmt.format(totalMeuLiquido),
+                        const Color(0xFF10B981),
+                      ),
+                      _miniPortfolioKpi(
+                        'Economia Clientes',
+                        _currencyFmt.format(totalEconomiaClientes),
+                        const Color(0xFF38BDF8),
+                      ),
+                    ],
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() => _showEcrPanel = !_showEcrPanel),
+                    icon: Icon(
+                      _showEcrPanel ? Icons.expand_less_rounded : Icons.bolt_rounded,
+                      size: 17,
+                    ),
+                    label: Text(
+                      _ecrConfig.enabled
+                          ? 'ECR 2027+: LIGADO (${_ecrAbsorber.label})'
+                          : 'Simular ECR 2027+ (OFF)',
+                      style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _ecrConfig.enabled ? const Color(0xFF818CF8) : _textSecondary,
+                      side: BorderSide(
+                        color: _ecrConfig.enabled ? const Color(0xFF6366F1) : _borderColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (currentEcr.enabled && currentEcr.sim != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Wrap(
+                    spacing: 16,
+                    runSpacing: 6,
+                    children: [
+                      Text(
+                        'Fatura Atual — Sem ECR: ${_currencyFmt.format(_netCompensatedCreditRs * (1 - _clientDiscountPercent / 100))}',
+                        style: GoogleFonts.inter(fontSize: 11.5, color: _textSecondary),
+                      ),
+                      Text(
+                        'Com ECR (Cliente paga): ${_currencyFmt.format(_calculatedSolarCompanyAmountRs)}',
+                        style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold, color: _textPrimary),
+                      ),
+                      Text(
+                        'Seu Líquido: ${_currencyFmt.format(currentEcr.sim!.minhaReceitaRs)}',
+                        style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold, color: const Color(0xFF10B981)),
+                      ),
+                      Text(
+                        'ECR Total: ${_currencyFmt.format(currentEcr.ecrTotalRs)}',
+                        style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFFA5B4FC)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (_showEcrPanel) ...[
+                const SizedBox(height: 14),
+                EcrConfigCard(
+                  config: _ecrConfig,
+                  generationClass: _effectiveGenerationClass(),
+                  referenceYear: 2027,
+                  isMasterUser: UserModel.isMasterEmail(widget.currentUser?.email),
+                  currentUserEmail: widget.currentUser?.email,
+                  helpText: 'Simula o impacto do ECR 2027+ sobre os créditos compensados na carteira GD.',
+                  onChanged: (next) => setState(() => _ecrConfig = next),
+                  onSave: (next) async {
+                    setState(() => _ecrConfig = next);
+                    await _saveCreditsEcrSettings();
+                  },
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Quem absorve o ECR?',
+                        style: GoogleFonts.inter(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                          color: const Color(0xFF0F172A),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: EcrAbsorber.values.map((abs) {
+                          final selected = _ecrAbsorber == abs;
+                          return ChoiceChip(
+                            label: Text(abs.label),
+                            selected: selected,
+                            onSelected: (sel) {
+                              if (sel) setState(() => _ecrAbsorber = abs);
+                            },
+                          );
+                        }).toList(),
+                      ),
+                      if (_ecrAbsorber == EcrAbsorber.dividir) ...[
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Text(
+                              'Minha parte: ${_ecrMySharePercent.toStringAsFixed(0)}%  •  Cliente: ${(100 - _ecrMySharePercent).toStringAsFixed(0)}%',
+                              style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF0F172A)),
+                            ),
+                            Expanded(
+                              child: Slider(
+                                value: _ecrMySharePercent,
+                                min: 0,
+                                max: 100,
+                                divisions: 20,
+                                label: '${_ecrMySharePercent.toStringAsFixed(0)}%',
+                                onChanged: (v) => setState(() => _ecrMySharePercent = v),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _miniPortfolioKpi(String label, String value, Color valueColor) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: GoogleFonts.inter(fontSize: 10.5, color: _textSecondary)),
+        const SizedBox(height: 2),
+        Text(value, style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.bold, color: valueColor)),
+      ],
+    );
+  }
+
   Widget _buildTopModuleHeader({
     required List<SolarGeneratorPlantModel> plants,
     required List<SolarCreditBeneficiaryModel> beneficiaries,
@@ -816,6 +1281,8 @@ class _SolarCreditsViewState extends State<SolarCreditsView> {
             ],
           ),
           const SizedBox(height: 18),
+          _buildPortfolioEcrSummarySection(plants, beneficiaries, bills),
+          const SizedBox(height: 14),
 
           // Barra de Abas + Mini KPIs
           Wrap(

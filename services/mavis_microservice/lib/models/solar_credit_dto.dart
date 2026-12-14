@@ -165,6 +165,8 @@ class GdBillCalculationDTO {
   final String? qrCodeImageBase64;
   final String? pixCopyPasteCode;
   final String? paymentLinkUrl;
+  final bool ecrEnabled;
+  final double ecrClientShareRs;
 
   const GdBillCalculationDTO({
     required this.beneficiary,
@@ -202,6 +204,8 @@ class GdBillCalculationDTO {
     this.qrCodeImageBase64,
     this.pixCopyPasteCode,
     this.paymentLinkUrl,
+    this.ecrEnabled = false,
+    this.ecrClientShareRs = 0.0,
   });
 
   factory GdBillCalculationDTO.fromBeneficiaryAndBill({
@@ -303,6 +307,8 @@ class GdBillCalculationDTO {
       qrCodeImageBase64: billData['qrCodeImageBase64']?.toString(),
       pixCopyPasteCode: billData['pixCopyPasteCode']?.toString(),
       paymentLinkUrl: billData['paymentLinkUrl']?.toString(),
+      ecrEnabled: billData['ecrEnabled'] == true,
+      ecrClientShareRs: (billData['ecrClientShareRs'] as num?)?.toDouble() ?? 0.0,
     );
   }
 

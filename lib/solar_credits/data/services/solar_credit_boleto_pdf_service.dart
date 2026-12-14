@@ -928,6 +928,17 @@ class SolarCreditBoletoPdfService {
                                               color: slateDark,
                                             ),
                                           ),
+                                          if (bill.ecrEnabled && bill.ecrClientShareRs > 0) ...[
+                                            pw.SizedBox(height: 2),
+                                            pw.Text(
+                                              'Encargo Complementar de Recursos (ECR est.): ${_currencyFmt.format(bill.ecrClientShareRs)}',
+                                              style: pw.TextStyle(
+                                                font: fontRegular,
+                                                fontSize: 8.5,
+                                                color: slateMuted,
+                                              ),
+                                            ),
+                                          ],
                                         ],
                                       ),
                                     ),
