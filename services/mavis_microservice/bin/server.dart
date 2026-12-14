@@ -6,6 +6,7 @@ import 'package:shelf_router/shelf_router.dart';
 
 import 'package:mavis_microservice/generator/solar_credit_boleto_engine.dart';
 import 'package:mavis_microservice/generator/solar_proposal_pdf_engine.dart';
+import 'package:mavis_microservice/generator/supplier_quote_comparison_engine.dart';
 import 'package:mavis_microservice/models/proposal_dto.dart';
 import 'package:mavis_microservice/models/solar_credit_dto.dart';
 import 'package:mavis_microservice/services/firebase_storage_service.dart';
@@ -156,6 +157,41 @@ void main(List<String> args) async {
           'Content-Disposition': 'inline; filename="Proposta_${proposal.proposalNumber}.pdf"',
           'Access-Control-Allow-Origin': '*',
         },
+      );
+    } catch (e) {
+      return Response.internalServerError(
+        body: jsonEncode({'error': e.toString()}),
+        headers: {'Content-Type': 'application/json'},
+      );
+    }
+  });
+
+  app.post('/generate-supplier-comparison', (Request request) async {
+    try {
+      final bodyText = await request.readAsString();
+      final Map<String, dynamic> body = jsonDecode(bodyText);
+      final requesterName = body['requesterName']?.toString() ?? 'Operador';
+      final requestText = body['requestText']?.toString() ?? '';
+      final rawQuotes = (body['quotes'] as List<dynamic>? ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+
+      final pdfBytes = await SupplierQuoteComparisonEngine.generatePdf(
+        requesterName: requesterName,
+        requestText: requestText,
+        quotes: rawQuotes,
+      );
+
+      final fileName =
+          'Comparativo_Cotacoes_${DateTime.now().millisecondsSinceEpoch}.pdf';
+      return Response.ok(
+        jsonEncode({
+          'success': true,
+          'fileName': fileName,
+          'pdfBase64': base64Encode(pdfBytes),
+        }),
+        headers: {'Content-Type': 'application/json; charset=utf-8'},
       );
     } catch (e) {
       return Response.internalServerError(

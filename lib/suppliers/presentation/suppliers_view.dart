@@ -155,6 +155,55 @@ class _SupplierTableViewState extends State<_SupplierTableView> {
     super.dispose();
   }
 
+  Future<void> _toggleWhatsappQuote(SupplierModel supplier, bool value) async {
+    final hasPhone = (supplier.whatsapp ?? supplier.phone).trim().isNotEmpty;
+    if (value && !hasPhone) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Cadastre o WhatsApp deste fornecedor antes de ativar a cotação.'),
+            backgroundColor: Color(0xFFF59E0B),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      widget.onEdit(supplier);
+      return;
+    }
+
+    try {
+      await _repo.updateSupplier(
+        supplier.copyWith(
+          activeForWhatsappQuote: value,
+          updatedAt: DateTime.now(),
+        ),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              value
+                  ? 'Cotação WhatsApp ativada para ${supplier.displayName}.'
+                  : 'Cotação WhatsApp pausada para ${supplier.displayName}.',
+            ),
+            backgroundColor: value ? const Color(0xFF10B981) : const Color(0xFF64748B),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao atualizar fornecedor: $e'),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    }
+  }
+
   void _showDeleteDialog(SupplierModel supplier) {
     showDialog(
       context: context,
@@ -524,6 +573,7 @@ class _SupplierTableViewState extends State<_SupplierTableView> {
                                 supplier: filtered[i],
                                 onEdit: () => widget.onEdit(filtered[i]),
                                 onDelete: () => _showDeleteDialog(filtered[i]),
+                                onToggleWhatsappQuote: (val) => _toggleWhatsappQuote(filtered[i], val),
                               ),
                             );
                           }
@@ -535,6 +585,7 @@ class _SupplierTableViewState extends State<_SupplierTableView> {
                               supplier: filtered[i],
                               onEdit: () => widget.onEdit(filtered[i]),
                               onDelete: () => _showDeleteDialog(filtered[i]),
+                              onToggleWhatsappQuote: (val) => _toggleWhatsappQuote(filtered[i], val),
                             ),
                           );
                         },
@@ -570,7 +621,7 @@ class _SupplierTableHeader extends StatelessWidget {
           _cell('RAMO / CATEGORIA', flex: 2, isDark: isDark),
           _cell('LOCALIZAÇÃO', flex: 2, isDark: isDark),
           _cell('STATUS', flex: 2, isDark: isDark),
-          SizedBox(width: 88, child: Text('AÇÕES', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)))),
+          SizedBox(width: 146, child: Text('BOT / AÇÕES', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)))),
         ],
       ),
     );
@@ -596,11 +647,13 @@ class _SupplierRow extends StatelessWidget {
   final SupplierModel supplier;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final ValueChanged<bool> onToggleWhatsappQuote;
 
   const _SupplierRow({
     required this.supplier,
     required this.onEdit,
     required this.onDelete,
+    required this.onToggleWhatsappQuote,
   });
 
   @override
@@ -727,12 +780,25 @@ class _SupplierRow extends StatelessWidget {
             ),
           ),
 
-          // 6. Ações
+          // 6. Bot / Ações
           SizedBox(
-            width: 88,
+            width: 146,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                Tooltip(
+                  message: supplier.activeForWhatsappQuote
+                      ? 'Recebendo cotações no WhatsApp (clique para pausar)'
+                      : 'Pausado no WhatsApp (clique para ativar)',
+                  child: Transform.scale(
+                    scale: 0.78,
+                    child: Switch(
+                      value: supplier.activeForWhatsappQuote,
+                      activeThumbColor: const Color(0xFF10B981),
+                      onChanged: onToggleWhatsappQuote,
+                    ),
+                  ),
+                ),
                 IconButton(
                   tooltip: 'Editar',
                   icon: const Icon(Icons.edit_outlined, color: Color(0xFF6366F1), size: 18),
@@ -759,11 +825,13 @@ class _SupplierMobileCard extends StatelessWidget {
   final SupplierModel supplier;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final ValueChanged<bool> onToggleWhatsappQuote;
 
   const _SupplierMobileCard({
     required this.supplier,
     required this.onEdit,
     required this.onDelete,
+    required this.onToggleWhatsappQuote,
   });
 
   @override
@@ -826,6 +894,14 @@ class _SupplierMobileCard extends StatelessWidget {
                               style: GoogleFonts.inter(fontSize: 11, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
                             ),
                         ],
+                      ),
+                    ),
+                    Transform.scale(
+                      scale: 0.78,
+                      child: Switch(
+                        value: supplier.activeForWhatsappQuote,
+                        activeThumbColor: const Color(0xFF10B981),
+                        onChanged: onToggleWhatsappQuote,
                       ),
                     ),
                     _SupplierStatusBadge(status: supplier.status),
