@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../app/utils/file_upload_guard.dart';
 import '../../data/services/gemini_automation_vision_service.dart';
 
 /// Modal inteligente com IA Google Gemini Vision para Upload e Leitura de Projetos de Automação
@@ -34,7 +35,7 @@ class _AutomationPdfImportDialogState extends State<AutomationPdfImportDialog> {
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
+        allowedExtensions: FileUploadGuard.allowedPdfAndImageExtensions,
       );
 
       if (files.isEmpty) return;
@@ -45,6 +46,15 @@ class _AutomationPdfImportDialogState extends State<AutomationPdfImportDialog> {
         setState(() {
           _errorMessage = 'Não foi possível ler os dados do arquivo selecionado.';
         });
+        return;
+      }
+      if (!mounted) return;
+      if (!FileUploadGuard.validateFile(
+        context,
+        fileName: file.name,
+        bytes: bytes,
+        extension: file.extension,
+      )) {
         return;
       }
 

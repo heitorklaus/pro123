@@ -4,6 +4,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../app/utils/file_upload_guard.dart';
 import '../../../auth/data/repositories/auth_repository.dart';
 import '../../../proposals/data/services/gemini_proposal_assistant_service.dart';
 import '../../../settings/data/services/system_settings_service.dart';
@@ -101,7 +102,7 @@ class _SolarPdfImportDialogState extends State<SolarPdfImportDialog> {
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'txt'],
+        allowedExtensions: FileUploadGuard.allowedPdfAndImageExtensions,
       );
 
       if (files.isEmpty) {
@@ -113,10 +114,20 @@ class _SolarPdfImportDialogState extends State<SolarPdfImportDialog> {
         try {
           final b = await f.readAsBytes();
           if (b.isNotEmpty) {
+            final ext = f.extension?.toLowerCase() ?? (f.name.split('.').last.toLowerCase());
+            if (!mounted) return;
+            if (!FileUploadGuard.validateFile(
+              context,
+              fileName: f.name,
+              bytes: b,
+              extension: ext,
+            )) {
+              continue;
+            }
             filePayloads.add(ProposalFilePayload(
               name: f.name,
               bytes: b,
-              extension: f.extension?.toLowerCase() ?? (f.name.split('.').last.toLowerCase()),
+              extension: ext,
             ));
           }
         } catch (_) {}

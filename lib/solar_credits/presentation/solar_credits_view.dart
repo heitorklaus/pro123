@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../app/utils/file_upload_guard.dart';
 import '../../auth/domain/models/user_model.dart';
 import '../../finance/domain/models/financial_entry_model.dart';
 import '../../finance/presentation/finance_view.dart';
@@ -401,13 +402,22 @@ class _SolarCreditsViewState extends State<SolarCreditsView> {
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
+        allowedExtensions: FileUploadGuard.allowedPdfAndImageExtensions,
       );
 
       if (files.isEmpty) return;
       final file = files.first;
       final Uint8List bytes = await file.readAsBytes();
       if (bytes.isEmpty) return;
+      if (!mounted) return;
+      if (!FileUploadGuard.validateFile(
+        context,
+        fileName: file.name,
+        bytes: bytes,
+        extension: file.extension,
+      )) {
+        return;
+      }
 
       setState(() {
         _isAnalyzingPdf = true;
@@ -517,12 +527,22 @@ class _SolarCreditsViewState extends State<SolarCreditsView> {
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
+        allowedExtensions: FileUploadGuard.allowedImageExtensions,
       );
       if (files.isEmpty) return;
       final file = files.first;
       final bytes = await file.readAsBytes();
       if (bytes.isEmpty) return;
+      if (!mounted) return;
+      if (!FileUploadGuard.validateFile(
+        context,
+        fileName: file.name,
+        bytes: bytes,
+        extension: file.extension,
+        imagesOnly: true,
+      )) {
+        return;
+      }
 
       setState(() {
         _qrCodeImageBase64 = base64Encode(bytes);

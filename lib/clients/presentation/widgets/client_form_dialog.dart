@@ -6,6 +6,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import '../../../app/theme/app_colors.dart';
+import '../../../app/utils/file_upload_guard.dart';
 import '../../../app/widgets/visibility_selector_card.dart';
 import '../../../auth/data/repositories/auth_repository.dart';
 import '../../../auth/domain/models/user_model.dart';
@@ -138,7 +139,7 @@ class _ClientFormDialogState extends State<ClientFormDialog> {
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
+        allowedExtensions: FileUploadGuard.allowedPdfAndImageExtensions,
       );
 
       if (files.isEmpty) return;
@@ -154,6 +155,16 @@ class _ClientFormDialogState extends State<ClientFormDialog> {
 
       if (bytes.isEmpty) {
         setState(() => _errorMessage = 'Não foi possível ler o arquivo selecionado.');
+        return;
+      }
+
+      if (!mounted) return;
+      if (!FileUploadGuard.validateFile(
+        context,
+        fileName: file.name,
+        bytes: bytes,
+        extension: file.extension,
+      )) {
         return;
       }
 

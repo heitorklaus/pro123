@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+import '../../../app/utils/file_upload_guard.dart';
 import '../../../auth/data/repositories/auth_repository.dart';
 import '../../../clients/data/repositories/client_repository.dart';
 import '../../../clients/domain/models/client_model.dart';
@@ -121,7 +122,7 @@ class _ProposalAiAssistantDialogState extends State<ProposalAiAssistantDialog>
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'txt'],
+        allowedExtensions: FileUploadGuard.allowedPdfAndImageExtensions,
       );
 
       if (files.isEmpty) return;
@@ -131,6 +132,15 @@ class _ProposalAiAssistantDialogState extends State<ProposalAiAssistantDialog>
 
         if (bytes.isNotEmpty) {
           final ext = file.extension?.toLowerCase() ?? (file.name.split('.').last.toLowerCase());
+          if (!mounted) return;
+          if (!FileUploadGuard.validateFile(
+            context,
+            fileName: file.name,
+            bytes: bytes,
+            extension: ext,
+          )) {
+            continue;
+          }
           setState(() {
             _selectedFiles.add(
               ProposalFilePayload(

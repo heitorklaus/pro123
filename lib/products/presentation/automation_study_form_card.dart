@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:printing/printing.dart';
+import '../../app/utils/file_upload_guard.dart';
 import '../../auth/data/repositories/auth_repository.dart';
 import '../../auth/domain/models/user_model.dart';
 import '../../proposals/data/services/automation_proposal_pdf_service.dart';
@@ -2992,12 +2993,23 @@ class _AutomationStudyFormCardState extends State<AutomationStudyFormCard> {
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+        allowedExtensions: FileUploadGuard.allowedImageExtensions,
       );
 
       if (files.isNotEmpty) {
         final file = files.first;
         final bytes = await file.readAsBytes();
+        if (bytes.isEmpty) return;
+        if (!mounted) return;
+        if (!FileUploadGuard.validateFile(
+          context,
+          fileName: file.name,
+          bytes: bytes,
+          extension: file.extension,
+          imagesOnly: true,
+        )) {
+          return;
+        }
         final base64String = base64Encode(bytes);
         final ext = file.extension?.toLowerCase() ?? 'jpeg';
         final mime = ext == 'png'
