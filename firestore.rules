@@ -78,6 +78,11 @@ service cloud.firestore {
 
     // ☀️ Monitoramento de Inversores
     // Senhas dos portais: somente o backend (conta de serviço) acessa.
+    // Admin da empresa no sentido do app (admin, superAdmin ou master).
+    function isCompanyAdmin() {
+      return isSignedIn() && (isHeitorMaster() ||
+        getUserData().role.lower() in ['admin', 'superadmin', 'master']);
+    }
     function inMyCompany(cid) {
       return isSignedIn() && (cid == request.auth.uid || cid == getUserData().companyId);
     }
@@ -91,11 +96,12 @@ service cloud.firestore {
     match /monitoring_plants/{plantId} {
       allow read: if inMyCompany(resource.data.companyId);
       // O admin só pode vincular/desvincular o cliente; o resto vem do backend.
-      allow update: if isAdmin() && inMyCompany(resource.data.companyId) &&
+      allow update: if isCompanyAdmin() && inMyCompany(resource.data.companyId) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clientId', 'clientName', 'linkedAt']);
       allow create, delete: if false;
       match /daily/{day} {
-        allow read: if inMyCompany(resource.data.companyId);
+        // Pela usina-mãe: assim a consulta do gráfico (orderBy/limit) é aceita.
+        allow read: if inMyCompany(get(/databases/$(database)/documents/monitoring_plants/$(plantId)).data.companyId);
         allow write: if false;
       }
     }
@@ -103,7 +109,7 @@ service cloud.firestore {
     // Alertas de usina: gerados pelo backend; o admin só confirma ("Estou ciente").
     match /monitoring_alerts/{alertId} {
       allow read: if inMyCompany(resource.data.companyId);
-      allow update: if isAdmin() && inMyCompany(resource.data.companyId) &&
+      allow update: if isCompanyAdmin() && inMyCompany(resource.data.companyId) &&
         request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['acked', 'ackedAt', 'ackedBy', 'ackedVia', 'notifyPending']) &&
         request.resource.data.acked == true;
