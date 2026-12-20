@@ -100,9 +100,9 @@ class _PlantReportSettingsDialogState extends State<PlantReportSettingsDialog> {
         title: 'Meu WhatsApp (relatório das usinas)',
         subtitle: 'O seu número envia o relatório dos seus clientes',
         connectedText:
-            'Seu WhatsApp está conectado. O bot só envia os relatórios e só reage às palavras PARAR e RELATÓRIO: suas outras conversas não são lidas nem respondidas.',
+            'Seu WhatsApp está conectado. O bot só envia os relatórios e só reage às palavras SEMANAL, MENSAL, RELATÓRIO e PARAR: suas outras conversas não são respondidas.',
         disconnectedText:
-            'Escaneie o QR Code com o seu WhatsApp (Aparelhos conectados › Conectar aparelho). O bot só envia os relatórios e só reage às palavras PARAR e RELATÓRIO.',
+            'Escaneie o QR Code com o seu WhatsApp (Aparelhos conectados › Conectar aparelho). O bot só envia os relatórios e só reage às palavras SEMANAL, MENSAL, RELATÓRIO e PARAR.',
       );
 
   void _connectCompany() => CompanyWhatsappConnectDialog.show(context, companyId: _cid);
@@ -128,7 +128,7 @@ class _PlantReportSettingsDialogState extends State<PlantReportSettingsDialog> {
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Relatório diário das usinas', style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
+                  Text('Relatório da usina (semanal ou mensal)', style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
                   Text('Geração, desempenho e clima no WhatsApp do cliente, com a logo da sua empresa',
                       style: _t(12, color: _muted)),
                 ]),
@@ -177,7 +177,7 @@ class _PlantReportSettingsDialogState extends State<PlantReportSettingsDialog> {
                           style: _t(12, color: _muted)),
                       const SizedBox(height: 14),
                       Row(children: [
-                        Text('Horário (no fuso do estado de cada cliente):', style: _t(13)),
+                        Text('Horário do envio (no fuso do estado de cada cliente):', style: _t(13)),
                         const SizedBox(width: 10),
                         DropdownButton<int>(
                           value: hour,
@@ -218,7 +218,7 @@ class _PlantReportSettingsDialogState extends State<PlantReportSettingsDialog> {
               const SizedBox(height: 14),
               _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('WhatsApp da equipe', style: _t(14, weight: FontWeight.w700)),
-                Text('Cada vendedor conecta o próprio número em Clientes › Relatório diário.', style: _t(12, color: _muted)),
+                Text('Cada vendedor conecta o próprio número em Clientes › Relatório da usina.', style: _t(12, color: _muted)),
                 const SizedBox(height: 8),
                 StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                   stream: FirebaseFirestore.instance.collection('users').where('companyId', isEqualTo: _cid).snapshots(),
@@ -246,9 +246,11 @@ class _PlantReportSettingsDialogState extends State<PlantReportSettingsDialog> {
             _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Como o cliente controla', style: _t(14, weight: FontWeight.w700)),
               const SizedBox(height: 6),
-              Text('• Responde RELATÓRIO: ativa e recebe o relatório na hora.\n'
-                  '• Responde PARAR: deixa de receber.\n'
-                  '• Ative cliente por cliente no ícone ☀ da lista de clientes (convite pelo WhatsApp).',
+              Text('• No convite, responde SEMANAL ou MENSAL: ativa e já recebe o primeiro.\n'
+                  '• A contagem começa no dia do aceite (semanal a cada 7 dias; mensal todo mês no mesmo dia).\n'
+                  '• RELATÓRIO: recebe o parcial na hora. PARAR: deixa de receber.\n'
+                  '• Se 3 relatórios seguidos não forem lidos, ou não forem entregues, o envio pausa sozinho.\n'
+                  '• Ative cliente por cliente no ícone ☀ da lista de clientes.',
                   style: _t(12.5, color: const Color(0xFFCBD5E1))),
             ])),
           ]),
@@ -309,11 +311,17 @@ class _ClientPlantReportDialogState extends State<ClientPlantReportDialog> {
     }
   }
 
-  Future<void> _setStatus(String status, String phone) async {
+  Future<void> _setStatus(String status, String phone, {String? frequency}) async {
     final digits = phone.replaceAll(RegExp(r'\D'), '');
     await _ref.set({
       'plantReport': {
         'status': status,
+        if (frequency != null) 'frequency': frequency,
+        // Ativado pelo admin: o bot agenda a partir de hoje.
+        if (status == 'active') 'nextDueDay': null,
+        if (status == 'active') 'anchorDay': null,
+        if (status == 'active') 'pausedReason': null,
+        if (status == 'active') 'unreadStreak': 0,
         if (digits.length >= 8) 'phone8': digits.substring(digits.length - 8),
         if (status == 'active') 'activatedAt': FieldValue.serverTimestamp(),
         if (status == 'active') 'activatedVia': 'admin:${widget.user.name}',
@@ -322,6 +330,9 @@ class _ClientPlantReportDialogState extends State<ClientPlantReportDialog> {
       },
     }, SetOptions(merge: true));
   }
+
+  Future<void> _setFrequency(String v) =>
+      _ref.set({'plantReport': {'frequency': v, 'nextDueDay': null, 'anchorDay': null}}, SetOptions(merge: true));
 
   Future<void> _setOverride(String? v) =>
       _ref.set({'plantReport': {'senderOverride': v}}, SetOptions(merge: true));
@@ -343,9 +354,19 @@ class _ClientPlantReportDialogState extends State<ClientPlantReportDialog> {
             final phone = (c['phone'] ?? '').toString();
             final companyId = (c['companyId'] ?? widget.user.effectiveCompanyId).toString();
             final name = (c['name'] ?? 'Cliente').toString();
+            final freq = (pr['frequency'] as String?) ?? 'weekly';
+            final freqLabel = freq == 'monthly' ? 'Mensal' : 'Semanal';
+            final nextDue = pr['nextDueDay'] as String?;
+            String dm(String d) => '${d.substring(8, 10)}/${d.substring(5, 7)}';
             final (label, color) = switch (status) {
-              'active' => ('Ativo: recebe todo dia', _green),
-              'invited' => ('Convite enviado: aguardando o cliente responder RELATÓRIO', _amber),
+              'active' => ('Ativo: $freqLabel${nextDue != null ? ' • próximo envio ${dm(nextDue)}' : ' • primeiro envio hoje'}', _green),
+              'invited' => ('Convite enviado: aguardando o cliente responder SEMANAL ou MENSAL', _amber),
+              'paused' => (
+                  pr['pausedReason'] == 'undelivered'
+                      ? 'Pausado: os relatórios não estão sendo entregues (número sem WhatsApp ou bloqueado)'
+                      : 'Pausado: o cliente não está lendo os relatórios (3 seguidos sem leitura)',
+                  _amber
+                ),
               'stopped' => ('Parou: o cliente pediu para não receber', _red),
               _ => ('Desativado', _muted),
             };
@@ -360,7 +381,7 @@ class _ClientPlantReportDialogState extends State<ClientPlantReportDialog> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Relatório diário', style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
+                      Text('Relatório da usina', style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
                       Text(name, style: _t(13, color: _muted)),
                     ]),
                   ),
@@ -416,6 +437,19 @@ class _ClientPlantReportDialogState extends State<ClientPlantReportDialog> {
                 ),
                 const SizedBox(height: 16),
                 if (widget.user.isAdmin) ...[
+                  Text('Frequência', style: _t(12.5, color: _muted)),
+                  DropdownButton<String>(
+                    value: freq,
+                    isExpanded: true,
+                    dropdownColor: _card,
+                    style: _t(13),
+                    items: const [
+                      DropdownMenuItem(value: 'weekly', child: Text('Semanal (a cada 7 dias)')),
+                      DropdownMenuItem(value: 'monthly', child: Text('Mensal (todo mês no mesmo dia)')),
+                    ],
+                    onChanged: (v) => v == null ? null : _setFrequency(v),
+                  ),
+                  const SizedBox(height: 10),
                   Text('Enviar por', style: _t(12.5, color: _muted)),
                   DropdownButton<String?>(
                     value: pr['senderOverride'] as String?,
@@ -431,30 +465,37 @@ class _ClientPlantReportDialogState extends State<ClientPlantReportDialog> {
                   const SizedBox(height: 14),
                 ],
                 Wrap(spacing: 8, runSpacing: 8, children: [
-                  if (status != 'active')
+                  if (status == 'paused')
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: _green),
+                      onPressed: busy ? null : () => _setStatus('active', phone),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                      label: const Text('REATIVAR'),
+                    ),
+                  if (status != 'active' && status != 'paused')
                     FilledButton.icon(
                       style: FilledButton.styleFrom(backgroundColor: _green),
                       onPressed: busy ? null : () => _ask('invite', companyId),
                       icon: _busy == 'invite' ? _spin() : const Icon(Icons.send_rounded, size: 16),
                       label: Text(status == 'invited' ? 'REENVIAR CONVITE' : 'ENVIAR CONVITE'),
                     ),
-                  if (status != 'active')
+                  if (status != 'active' && status != 'paused')
                     OutlinedButton(
-                      onPressed: busy ? null : () => _setStatus('active', phone),
-                      child: const Text('CLIENTE JÁ AUTORIZOU'),
+                      onPressed: busy ? null : () => _setStatus('active', phone, frequency: freq),
+                      child: Text('CLIENTE JÁ AUTORIZOU (${freqLabel.toUpperCase()})'),
                     ),
                   if (status == 'active')
                     FilledButton.icon(
                       onPressed: busy ? null : () => _ask('send_now', companyId),
                       icon: _busy == 'send_now' ? _spin() : const Icon(Icons.bolt_rounded, size: 16),
-                      label: const Text('ENVIAR AGORA'),
+                      label: const Text('ENVIAR PARCIAL AGORA'),
                     ),
                   OutlinedButton.icon(
                     onPressed: busy ? null : () => _ask('preview', companyId),
                     icon: _busy == 'preview' ? _spin() : const Icon(Icons.visibility_rounded, size: 16),
                     label: const Text('PRÉVIA NO MEU WHATSAPP'),
                   ),
-                  if (status == 'active' || status == 'invited')
+                  if (status == 'active' || status == 'invited' || status == 'paused')
                     TextButton(
                       onPressed: busy ? null : () => _setStatus('stopped', phone),
                       child: const Text('DESATIVAR', style: TextStyle(color: _red)),
@@ -462,8 +503,8 @@ class _ClientPlantReportDialogState extends State<ClientPlantReportDialog> {
                 ]),
                 const SizedBox(height: 14),
                 Text(
-                    'O convite pede para o cliente responder RELATÓRIO. A qualquer momento ele pode mandar PARAR para '
-                    'deixar de receber ou RELATÓRIO para receber na hora.',
+                    'O convite pede para o cliente responder SEMANAL ou MENSAL (e salvar o contato). A qualquer momento ele '
+                    'pode mandar SEMANAL/MENSAL para trocar, RELATÓRIO para receber o parcial ou PARAR para deixar de receber.',
                     style: _t(11.5, color: _muted)),
               ]),
             );

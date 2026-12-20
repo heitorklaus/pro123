@@ -207,7 +207,7 @@ class _ClientTableViewState extends State<_ClientTableView> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                     icon: const Icon(Icons.summarize_rounded, size: 18),
-                    label: Text(isMobile ? 'RELATÓRIO' : 'RELATÓRIO DIÁRIO',
+                    label: Text(isMobile ? 'RELATÓRIO' : 'RELATÓRIO DA USINA',
                         style: GoogleFonts.inter(fontSize: isMobile ? 12 : 13, fontWeight: FontWeight.bold)),
                   ),
                   const SizedBox(width: 10),
@@ -674,7 +674,7 @@ class _ClientRow extends StatelessWidget {
               children: [
                 if (onReport != null)
                   IconButton(
-                    tooltip: 'Relatório diário da usina (WhatsApp)',
+                    tooltip: 'Relatório da usina (WhatsApp)',
                     icon: const Icon(Icons.wb_sunny_outlined, color: Color(0xFFF59E0B), size: 18),
                     onPressed: onReport,
                   )
@@ -836,7 +836,7 @@ class _ClientMobileCard extends StatelessWidget {
                       IconButton(
                         icon: const Icon(Icons.wb_sunny_outlined, size: 18, color: Color(0xFFF59E0B)),
                         onPressed: onReport,
-                        tooltip: 'Relatório diário',
+                        tooltip: 'Relatório da usina',
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                       ),
