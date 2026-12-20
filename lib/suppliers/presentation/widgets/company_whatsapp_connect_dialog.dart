@@ -5,18 +5,46 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// Popup exclusiva do Administrador da Conta para conectar o WhatsApp da Empresa via QR Code (Evolution API)
+///
+/// Com [userId], conecta o WhatsApp pessoal do usuário (ex.: vendedor que envia o
+/// relatório diário das usinas). O estado fica em users/{uid} em vez de companies/{id}.
 class CompanyWhatsappConnectDialog extends StatefulWidget {
   final String companyId;
+  final String? userId;
+  final String? title;
+  final String? subtitle;
+  final String? connectedText;
+  final String? disconnectedText;
 
   const CompanyWhatsappConnectDialog({
     super.key,
     required this.companyId,
+    this.userId,
+    this.title,
+    this.subtitle,
+    this.connectedText,
+    this.disconnectedText,
   });
 
-  static Future<void> show(BuildContext context, {required String companyId}) {
+  static Future<void> show(
+    BuildContext context, {
+    required String companyId,
+    String? userId,
+    String? title,
+    String? subtitle,
+    String? connectedText,
+    String? disconnectedText,
+  }) {
     return showDialog(
       context: context,
-      builder: (_) => CompanyWhatsappConnectDialog(companyId: companyId),
+      builder: (_) => CompanyWhatsappConnectDialog(
+        companyId: companyId,
+        userId: userId,
+        title: title,
+        subtitle: subtitle,
+        connectedText: connectedText,
+        disconnectedText: disconnectedText,
+      ),
     );
   }
 
@@ -34,9 +62,10 @@ class _CompanyWhatsappConnectDialogState
     try {
       await FirebaseFirestore.instance
           .collection('whatsapp_connect_queue')
-          .doc(widget.companyId)
+          .doc(widget.userId != null ? 'user_${widget.userId}' : widget.companyId)
           .set({
         'companyId': widget.companyId,
+        if (widget.userId != null) 'userId': widget.userId,
         'action': action,
         'status': 'pending',
         'updatedAt': FieldValue.serverTimestamp(),
@@ -94,7 +123,7 @@ class _CompanyWhatsappConnectDialogState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'WhatsApp da Conta (Cotações)',
+                  widget.title ?? 'WhatsApp da Conta (Cotações)',
                   style: GoogleFonts.outfit(
                     color: Colors.white,
                     fontSize: 16,
@@ -102,7 +131,7 @@ class _CompanyWhatsappConnectDialogState
                   ),
                 ),
                 Text(
-                  'Somente o Administrador pode vincular o aparelho',
+                  widget.subtitle ?? 'Somente o Administrador pode vincular o aparelho',
                   style: GoogleFonts.inter(
                     color: const Color(0xFF94A3B8),
                     fontSize: 11.5,
@@ -117,8 +146,8 @@ class _CompanyWhatsappConnectDialogState
         width: 430,
         child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance
-              .collection('companies')
-              .doc(widget.companyId)
+              .collection(widget.userId != null ? 'users' : 'companies')
+              .doc(widget.userId ?? widget.companyId)
               .snapshots(),
           builder: (context, snapshot) {
             final data = snapshot.data?.data() ?? {};
@@ -154,7 +183,7 @@ class _CompanyWhatsappConnectDialogState
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Todas as cotações solicitadas para fornecedores serão enviadas diretamente pelo número conectado desta empresa.',
+                          widget.connectedText ?? 'Todas as cotações solicitadas para fornecedores serão enviadas diretamente pelo número conectado desta empresa.',
                           textAlign: TextAlign.center,
                           style: GoogleFonts.inter(
                             color: const Color(0xFFA7F3D0),
@@ -258,7 +287,7 @@ class _CompanyWhatsappConnectDialogState
                         Text(
                           status == 'error'
                               ? 'Falha ao gerar QR Code. Verifique se o mavis-bot está online e tente novamente.'
-                              : 'Conecte o WhatsApp da sua empresa para que os pedidos de cotação saiam pelo seu número oficial (e não pelo número do bot).',
+                              : (widget.disconnectedText ?? 'Conecte o WhatsApp da sua empresa para que os pedidos de cotação saiam pelo seu número oficial (e não pelo número do bot).'),
                           textAlign: TextAlign.center,
                           style: GoogleFonts.inter(
                             color: const Color(0xFFCBD5E1),

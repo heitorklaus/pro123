@@ -16,6 +16,7 @@ import '../data/services/gemini_energy_bill_service.dart';
 import '../domain/models/client_model.dart';
 import '../domain/models/parsed_energy_bill.dart';
 import 'widgets/energy_bill_summary_dialog.dart';
+import 'widgets/plant_report_dialogs.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ENTRY POINT: inserido diretamente no miolo do DashboardPage (sem Scaffold)
@@ -93,6 +94,14 @@ class _ClientTableView extends StatefulWidget {
 }
 
 class _ClientTableViewState extends State<_ClientTableView> {
+  UserModel? get _reportUser => widget.currentUser ?? _currentUser;
+
+  void _openPlantReport(ClientModel c) {
+    final u = _reportUser;
+    if (u == null) return;
+    ClientPlantReportDialog.show(context, clientId: c.id, user: u);
+  }
+
   late final ClientRepository _repo;
   late final AuthRepository _authRepo;
   StreamSubscription<UserModel?>? _userSub;
@@ -188,6 +197,21 @@ class _ClientTableViewState extends State<_ClientTableView> {
                     ],
                   ),
                 ),
+                if (_reportUser != null) ...[
+                  OutlinedButton.icon(
+                    onPressed: () => PlantReportSettingsDialog.show(context, _reportUser!),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFF59E0B),
+                      side: const BorderSide(color: Color(0xFFF59E0B)),
+                      padding: EdgeInsets.symmetric(horizontal: isMobile ? 10 : 16, vertical: isMobile ? 10 : 15),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    icon: const Icon(Icons.summarize_rounded, size: 18),
+                    label: Text(isMobile ? 'RELATÓRIO' : 'RELATÓRIO DIÁRIO',
+                        style: GoogleFonts.inter(fontSize: isMobile ? 12 : 13, fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(width: 10),
+                ],
                 if (widget.currentUser?.canCreateClients ?? _currentUser?.canCreateClients ?? false) ...[
                   Material(
                     color: Colors.transparent,
@@ -371,6 +395,7 @@ class _ClientTableViewState extends State<_ClientTableView> {
                                 padding: EdgeInsets.zero,
                                 itemBuilder: (_, i) => _ClientMobileCard(
                                   client: filtered[i],
+                                  onReport: _reportUser == null ? null : () => _openPlantReport(filtered[i]),
                                   onEdit: () => widget.onEdit(filtered[i]),
                                   onDelete: () =>
                                       _showDeleteDialog(filtered[i]),
@@ -384,6 +409,7 @@ class _ClientTableViewState extends State<_ClientTableView> {
                                   height: 1, color: isDark ? const Color(0xFF334155) : AppColors.divider),
                               itemBuilder: (_, i) => _ClientRow(
                                 client: filtered[i],
+                                onReport: _reportUser == null ? null : () => _openPlantReport(filtered[i]),
                                 onEdit: () => widget.onEdit(filtered[i]),
                                 onDelete: () => _showDeleteDialog(filtered[i]),
                               ),
@@ -481,7 +507,7 @@ class _ClientTableHeader extends StatelessWidget {
           _col('TIPO', flex: 2, isDark: isDark),
           _col('STATUS', flex: 2, isDark: isDark),
           _col('CADASTRO', flex: 2, isDark: isDark),
-          const SizedBox(width: 88),
+          const SizedBox(width: 124),
         ],
       ),
     );
@@ -510,11 +536,13 @@ class _ClientRow extends StatelessWidget {
   final ClientModel client;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final VoidCallback? onReport;
 
   const _ClientRow({
     required this.client,
     required this.onEdit,
     required this.onDelete,
+    this.onReport,
   });
 
   @override
@@ -640,10 +668,18 @@ class _ClientRow extends StatelessWidget {
           ),
           // Ações
           SizedBox(
-            width: 88,
+            width: 124,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (onReport != null)
+                  IconButton(
+                    tooltip: 'Relatório diário da usina (WhatsApp)',
+                    icon: const Icon(Icons.wb_sunny_outlined, color: Color(0xFFF59E0B), size: 18),
+                    onPressed: onReport,
+                  )
+                else
+                  const SizedBox(width: 36),
                 IconButton(
                   tooltip: 'Editar',
                   icon: const Icon(Icons.edit_outlined,
@@ -672,11 +708,13 @@ class _ClientMobileCard extends StatelessWidget {
   final ClientModel client;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final VoidCallback? onReport;
 
   const _ClientMobileCard({
     required this.client,
     required this.onEdit,
     required this.onDelete,
+    this.onReport,
   });
 
   @override
@@ -794,6 +832,14 @@ class _ClientMobileCard extends StatelessWidget {
                       ),
                     ] else
                       const Spacer(),
+                    if (onReport != null)
+                      IconButton(
+                        icon: const Icon(Icons.wb_sunny_outlined, size: 18, color: Color(0xFFF59E0B)),
+                        onPressed: onReport,
+                        tooltip: 'Relatório diário',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                      ),
                     IconButton(
                       icon: const Icon(Icons.edit_outlined,
                           size: 18, color: Color(0xFF6366F1)),
