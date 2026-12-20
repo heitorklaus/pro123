@@ -50,4 +50,8 @@ flutter:
     - assets/images/onboarding/
     - assets/images/login/
     - assets/images/capa/
+    - assets/images/guides/huawei/
+    - assets/images/guides/solis/
+    - assets/images/guides/growatt/
+    - assets/images/brands/
 

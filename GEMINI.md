@@ -531,6 +531,18 @@ Arquitetura completa em 3 pilares para que o Administrador da Empresa tenha cont
 
 ---
 
+### 13. Monitoramento de Inversores (`lib/monitoring/` + `services/monitoring_microservice/`)
+- **Quem usa:** exclusivo do ADMIN da conta (`AppSidebarItem.monitoring`, menu "Monitoramento"). Cada admin conecta as contas dos portais dos fabricantes (login do cliente ou conta de instalador, que traz todas as usinas) e acompanha a geração.
+- **Marcas ativas:** Growatt (ShineServer, endpoints do app, não oficiais), GoodWe (SEMS, não oficiais), Huawei (FusionSolar Northbound, oficial) , Deye (Deye Cloud OpenAPI, oficial, precisa de `DEYE_APP_ID`/`DEYE_APP_SECRET`) , Auxsol (endpoints do portal AuxSol Cloud, não oficiais; a AuxSol não publica API) , Solis (SolisCloud Platform API, oficial: o admin informa KeyId/KeySecret da conta no lugar de usuário/senha; o formulário mostra o passo a passo do pedido de API à Solis), Hoymiles (S-Miles Cloud, endpoints não oficiais, login v3 com Argon2id; contas S-Miles Home não suportadas) e APsystems (OpenAPI oficial, App Id/App Secret pedidos por e-mail à APsystems, possivelmente pagos por volume; chave de instalador lista todos os sistemas, chave de usuário final exige o SID; não há potência instantânea). Sungrow aparece como "em breve".
+- **Backend (`services/monitoring_microservice`):** serviço Dart próprio no Easypanel. Valida o ID Token do Firebase (`accounts:lookup`), exige role admin, testa o login no fabricante, guarda a senha criptografada (AES-256-GCM) e sincroniza todas as contas a cada `MONITORING_SYNC_MINUTES` (padrão 15). Rotas: `GET /health`, `GET /monitoring/brands`, `POST /monitoring/accounts`, `POST /monitoring/accounts/sync`, `POST /monitoring/accounts/delete`.
+- **Variáveis de ambiente:** `FIREBASE_SERVICE_ACCOUNT_JSON` (a mesma do pagarme), `MONITORING_ENCRYPTION_KEY` (32 bytes em base64; trocar a chave invalida as senhas salvas), `DEYE_APP_ID`, `DEYE_APP_SECRET`, `DEYE_BASE_URL` (opcional; padrão `us1`, data center AMEA/Américas, onde ficam as contas do Brasil), `MONITORING_SYNC_MINUTES` (opcional).
+- **Deploy:** o `Dockerfile.easypanel` é GERADO por `python services/monitoring_microservice/tool/build_easypanel.py`. Rode o script sempre que alterar um `.dart` do serviço (não edite o Dockerfile à mão).
+- **App → serviço:** URL em `system_config/global_settings.monitoringServiceUrl` (ou `--dart-define=MONITORING_API_URL=...`).
+- **Coleções:** `monitoring_credentials` (só backend, senha criptografada), `monitoring_accounts` (status da conta, sem segredo), `monitoring_plants` (últimos valores; o admin só altera `clientId`/`clientName`), `monitoring_plants/{id}/daily/{yyyy-MM-dd}` (histórico diário).
+- **Regras:** a regra geral `match /{collection}/{document=**}` exclui as coleções de monitoramento. No Firestore, qualquer regra que libera vence: uma coleção restrita precisa ficar fora da regra geral.
+
+---
+
 ## 📐 7. Padrões de Código e Convenções
 
 1. **Injeção de Dependências:** Sempre registrar repositórios e stores nos módulos via Bind.lazySingleton. Evitar instanciar serviços diretamente nas Views (usar 	ry { Modular.get<T>() } catch (_) { T() } como fallback seguro).

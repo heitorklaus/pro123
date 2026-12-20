@@ -14,6 +14,7 @@ enum AppSidebarItem {
   contracts,
   finance,
   solarCredits,
+  monitoring,
   sites,
   masterAiQuotas,
   marketingStudio,
@@ -33,6 +34,9 @@ class AppSidebar extends StatelessWidget {
   final Widget? headerAction;
   final Widget? footerActions;
 
+  /// Alertas de usina sem confirmação (número ao lado de "Monitoramento").
+  final int monitoringAlertCount;
+
   const AppSidebar({
     super.key,
     required this.activeItem,
@@ -45,6 +49,7 @@ class AppSidebar extends StatelessWidget {
     this.subscriptionInfo,
     this.headerAction,
     this.footerActions,
+    this.monitoringAlertCount = 0,
   });
 
   @override
@@ -200,6 +205,17 @@ class AppSidebar extends StatelessWidget {
                   isSelected: activeItem == AppSidebarItem.finance,
                   onTap: () => onItemSelected(AppSidebarItem.finance),
                 ),
+                if (currentUser?.isAdmin == true) ...[
+                  const SizedBox(height: 6),
+                  _SidebarMenuItem(
+                    icon: Icons.solar_power_rounded,
+                    title: 'Monitoramento',
+                    badgeCount: monitoringAlertCount,
+                    isCollapsed: isCollapsed,
+                    isSelected: activeItem == AppSidebarItem.monitoring,
+                    onTap: () => onItemSelected(AppSidebarItem.monitoring),
+                  ),
+                ],
                 if (canViewSolarCredits) ...[
                   const SizedBox(height: 6),
                   _SidebarMenuItem(
@@ -335,6 +351,7 @@ class _SidebarMenuItem extends StatelessWidget {
   final bool isSelected;
   final bool isCollapsed;
   final VoidCallback onTap;
+  final int badgeCount;
 
   const _SidebarMenuItem({
     required this.icon,
@@ -342,7 +359,26 @@ class _SidebarMenuItem extends StatelessWidget {
     required this.isSelected,
     required this.isCollapsed,
     required this.onTap,
+    this.badgeCount = 0,
   });
+
+  Widget _badge({bool small = false}) => Container(
+        constraints: BoxConstraints(minWidth: small ? 16 : 20),
+        padding: EdgeInsets.symmetric(horizontal: small ? 4 : 6, vertical: small ? 1 : 2),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEF4444),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          badgeCount > 99 ? '99+' : '$badgeCount',
+          textAlign: TextAlign.center,
+          style: GoogleFonts.inter(
+            fontSize: small ? 9.5 : 11,
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -374,11 +410,15 @@ class _SidebarMenuItem extends StatelessWidget {
                       : null,
                 ),
                 child: Center(
-                  child: Icon(
-                    icon,
-                    color: isSelected ? activeIconColor : inactiveIconColor,
-                    size: 22,
-                  ),
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    Icon(
+                      icon,
+                      color: isSelected ? activeIconColor : inactiveIconColor,
+                      size: 22,
+                    ),
+                    if (badgeCount > 0)
+                      Positioned(right: -10, top: -8, child: _badge(small: true)),
+                  ]),
                 ),
               ),
             ),
@@ -427,6 +467,10 @@ class _SidebarMenuItem extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (badgeCount > 0) ...[
+                  const SizedBox(width: 6),
+                  Tooltip(message: '$badgeCount alerta(s) de usina', child: _badge()),
+                ],
                 if (isSelected) ...[
                   const SizedBox(width: 4),
                   Container(

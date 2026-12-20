@@ -76,9 +76,53 @@ service cloud.firestore {
       allow write: if isHeitorMaster();
     }
 
+    // ☀️ Monitoramento de Inversores
+    // Senhas dos portais: somente o backend (conta de serviço) acessa.
+    function inMyCompany(cid) {
+      return isSignedIn() && (cid == request.auth.uid || cid == getUserData().companyId);
+    }
+    match /monitoring_credentials/{docId} {
+      allow read, write: if false;
+    }
+    match /monitoring_accounts/{docId} {
+      allow read: if inMyCompany(resource.data.companyId);
+      allow write: if false;
+    }
+    match /monitoring_plants/{plantId} {
+      allow read: if inMyCompany(resource.data.companyId);
+      // O admin só pode vincular/desvincular o cliente; o resto vem do backend.
+      allow update: if isAdmin() && inMyCompany(resource.data.companyId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clientId', 'clientName', 'linkedAt']);
+      allow create, delete: if false;
+      match /daily/{day} {
+        allow read: if inMyCompany(resource.data.companyId);
+        allow write: if false;
+      }
+    }
+
+    // Alertas de usina: gerados pelo backend; o admin só confirma ("Estou ciente").
+    match /monitoring_alerts/{alertId} {
+      allow read: if inMyCompany(resource.data.companyId);
+      allow update: if isAdmin() && inMyCompany(resource.data.companyId) &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['acked', 'ackedAt', 'ackedBy', 'ackedVia', 'notifyPending']) &&
+        request.resource.data.acked == true;
+      allow create, delete: if false;
+    }
+    match /monitoring_alert_batches/{id} {
+      allow read, write: if false;
+    }
+    match /monitoring_alert_runs/{id} {
+      allow read, write: if false;
+    }
+
     // Regras Padrão para Coleções Gerais do CRM (Leads, Clientes, Tarefas, etc.)
-    match /{document=**} {
-      allow read, write: if isSignedIn();
+    // As coleções de monitoramento ficam fora: no Firestore, qualquer regra que
+    // libera vence, então a regra geral anularia as restrições acima.
+    match /{collection}/{document=**} {
+      allow read, write: if isSignedIn() &&
+        !(collection in ['monitoring_credentials', 'monitoring_accounts', 'monitoring_plants',
+          'monitoring_alerts', 'monitoring_alert_batches', 'monitoring_alert_runs']);
     }
   }
 }

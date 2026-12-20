@@ -184,6 +184,28 @@ class ModuleScreenTipsCatalog {
           ),
         ];
 
+      case AppSidebarItem.monitoring:
+        return const [
+          TourStep(
+            title: 'Conecte os portais dos inversores ☀️',
+            description:
+                'Clique em "Conectar inversor", escolha a marca e informe o login do portal (do cliente ou a sua conta de instalador). As usinas da conta são importadas na hora.',
+            icon: Icons.solar_power_rounded,
+            iconColor: Color(0xFFF59E0B),
+            badgeText: 'DICA 1 DE 2 • CONEXÃO',
+            badgeColor: Color(0xFFF59E0B),
+          ),
+          TourStep(
+            title: 'Vincule cada usina ao cliente 🔗',
+            description:
+                'Abra a usina para ver a geração dos últimos 30 dias e vincular ao cliente do CRM. Usinas offline ou com alarme aparecem no topo da lista.',
+            icon: Icons.link_rounded,
+            iconColor: Color(0xFF10B981),
+            badgeText: 'DICA 2 DE 2 • CLIENTES',
+            badgeColor: Color(0xFF10B981),
+          ),
+        ];
+
       case AppSidebarItem.finance:
         return const [
           TourStep(

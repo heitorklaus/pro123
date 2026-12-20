@@ -1,0 +1,2406 @@
+# GERADO AUTOMATICAMENTE por tool/build_easypanel.py - nao edite a mao.
+FROM dart:stable AS build
+
+WORKDIR /app
+
+RUN cat <<'EOF' > /app/pubspec.yaml
+name: monitoring_microservice
+description: Microservico Dart de Monitoramento de Inversores Solares (Growatt, GoodWe, Huawei, Deye...) do TAOS CRM.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  shelf: ^1.4.1
+  shelf_router: ^1.1.4
+  http: ^1.2.1
+  dart_jsonwebtoken: ^2.14.0
+  crypto: ^3.0.3
+  cryptography: ^2.7.0
+EOF
+
+RUN dart pub get
+
+RUN mkdir -p /app/lib/adapters
+RUN cat <<'EOF' > /app/lib/adapters/adapter.dart
+import 'dart:convert';
+import 'dart:io';
+
+/// Credencial descriptografada de um portal de inversor.
+class InverterCredential {
+  final String brand;
+  final String username;
+  final String password;
+  final Map<String, dynamic> extra;
+  InverterCredential({
+    required this.brand,
+    required this.username,
+    required this.password,
+    this.extra = const {},
+  });
+
+  String extraStr(String key) => (extra[key] ?? '').toString().trim();
+}
+
+/// Ponto de geração diária (kWh).
+class DailyPoint {
+  final DateTime date;
+  final double kwh;
+  DailyPoint(this.date, this.kwh);
+}
+
+/// Situação normalizada de uma usina, igual para todas as marcas.
+class PlantSnapshot {
+  final String externalId;
+  final String name;
+  double? capacityKwp;
+  double? currentPowerKw;
+  double? todayKwh;
+  double? monthKwh;
+  double? totalKwh;
+
+  /// online | offline | alarm | unknown
+  String status;
+  DateTime? lastUpdate;
+  final List<DailyPoint> daily;
+
+  PlantSnapshot({
+    required this.externalId,
+    required this.name,
+    this.capacityKwp,
+    this.currentPowerKw,
+    this.todayKwh,
+    this.monthKwh,
+    this.totalKwh,
+    this.status = 'unknown',
+    this.lastUpdate,
+    List<DailyPoint>? daily,
+  }) : daily = daily ?? [];
+}
+
+/// Erro de login/credencial (mostrado ao admin como "verifique usuário e senha").
+class CredentialError implements Exception {
+  final String message;
+  CredentialError(this.message);
+  @override
+  String toString() => message;
+}
+
+/// Erro temporário da API do fabricante (limite de chamadas, fora do ar...).
+class ProviderError implements Exception {
+  final String message;
+  ProviderError(this.message);
+  @override
+  String toString() => message;
+}
+
+abstract class InverterAdapter {
+  String get brand;
+
+  /// Faz login, lista as usinas da conta e lê os valores atuais.
+  Future<List<PlantSnapshot>> fetchPlants(InverterCredential cred);
+}
+
+// ───── Utilitários comuns ─────
+
+String env(String key, [String fallback = '']) =>
+    (Platform.environment[key] ?? fallback).trim();
+
+double? toDouble(dynamic v) {
+  if (v == null) return null;
+  if (v is num) return v.toDouble();
+  final m = RegExp(r'-?\d+(?:[.,]\d+)?').firstMatch(v.toString());
+  if (m == null) return null;
+  return double.tryParse(m.group(0)!.replaceAll(',', '.'));
+}
+
+/// Converte "1.2 MWh", "350 Wh", "12.5 kWh" ou número puro em kWh.
+double? energyToKwh(dynamic v, {String defaultUnit = 'kwh'}) {
+  final n = toDouble(v);
+  if (n == null) return null;
+  final s = v is String ? v.toLowerCase() : defaultUnit;
+  if (s.contains('gwh')) return n * 1000000;
+  if (s.contains('mwh')) return n * 1000;
+  if (s.contains('kwh')) return n;
+  if (s.contains('wh')) return n / 1000;
+  return _applyDefault(n, defaultUnit, 'kwh', 'wh', 'mwh');
+}
+
+/// Converte "1.2 kW", "350 W", "0.5 MW" ou número puro em kW.
+double? powerToKw(dynamic v, {String defaultUnit = 'kw'}) {
+  final n = toDouble(v);
+  if (n == null) return null;
+  final s = v is String ? v.toLowerCase() : defaultUnit;
+  if (s.contains('mw')) return n * 1000;
+  if (s.contains('kw')) return n;
+  if (RegExp(r'\dw|\sw').hasMatch(s) || s.endsWith('w')) return n / 1000;
+  return _applyDefault(n, defaultUnit, 'kw', 'w', 'mw');
+}
+
+double _applyDefault(double n, String unit, String base, String small, String big) {
+  switch (unit) {
+    case 'w':
+    case 'wh':
+      return n / 1000;
+    case 'mw':
+    case 'mwh':
+      return n * 1000;
+    default:
+      return n;
+  }
+}
+
+/// Cookie jar mínimo para APIs que trabalham com sessão (Growatt, Huawei).
+class CookieJar {
+  final Map<String, String> _cookies = {};
+
+  void absorb(Map<String, String> headers) {
+    final raw = headers['set-cookie'];
+    if (raw == null || raw.isEmpty) return;
+    for (final part in raw.split(RegExp(r',(?=\s*[^;,\s]+=)'))) {
+      final pair = part.split(';').first.trim();
+      final i = pair.indexOf('=');
+      if (i > 0) _cookies[pair.substring(0, i)] = pair.substring(i + 1);
+    }
+  }
+
+  String? operator [](String name) => _cookies[name];
+
+  String get header => _cookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
+}
+
+/// Decodifica a resposta JSON de um fabricante; bloqueios (403), páginas HTML
+/// e respostas vazias viram um ProviderError legível para o admin.
+Map decodeJson(String brandLabel, int status, String body) {
+  if (status == 401 || status == 403) {
+    throw ProviderError('$brandLabel recusou o acesso do servidor (HTTP $status). '
+        'Esse acesso precisa ser liberado pelo fabricante (API oficial).');
+  }
+  if (status >= 500) throw ProviderError('$brandLabel esta fora do ar (HTTP $status). Tente mais tarde.');
+  try {
+    final j = jsonDecode(body);
+    if (j is Map) return j;
+  } catch (_) {}
+  throw ProviderError('$brandLabel respondeu em formato inesperado (HTTP $status).');
+}
+
+String ymd(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+EOF
+
+RUN mkdir -p /app/lib/adapters
+RUN cat <<'EOF' > /app/lib/adapters/apsystems.dart
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+
+import 'adapter.dart';
+
+/// APsystems OpenAPI (oficial, api.apsystemsema.com:9282).
+/// O App Id / App Secret são liberados pela APsystems por e-mail, por conta
+/// (instalador ou usuário final) e o uso pode ser cobrado por volume de
+/// chamadas — por isso este conector faz o mínimo de requisições.
+/// - Conta de instalador: lista todos os sistemas (/installer/api/v2/...).
+/// - Usuário final: informe o SID do sistema no campo extra "sid" (/user/api/v2/...).
+/// A API não informa potência instantânea, só energia.
+class ApsystemsAdapter extends InverterAdapter {
+  @override
+  String get brand => 'apsystems';
+
+  static String get _base => env('APSYSTEMS_BASE_URL', 'https://api.apsystemsema.com:9282');
+
+  static String _nonce() {
+    final r = Random.secure();
+    return List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  @override
+  Future<List<PlantSnapshot>> fetchPlants(InverterCredential cred) async {
+    final appId = cred.username.trim();
+    final secret = cred.password.trim();
+
+    Future<dynamic> call(String method, String path, {Map<String, String>? query, Map? body}) async {
+      final ts = DateTime.now().millisecondsSinceEpoch.toString();
+      final nonce = _nonce();
+      const algo = 'HmacSHA256';
+      final lastSegment = path.split('/').where((s) => s.isNotEmpty).last;
+      final toSign = '$ts/$nonce/$appId/$lastSegment/$method/$algo';
+      final sign = base64.encode(Hmac(sha256, utf8.encode(secret)).convert(utf8.encode(toSign)).bytes);
+      final headers = {
+        'X-CA-AppId': appId,
+        'X-CA-Timestamp': ts,
+        'X-CA-Nonce': nonce,
+        'X-CA-Signature-Method': algo,
+        'X-CA-Signature': sign,
+        'Content-Type': 'application/json',
+      };
+      final uri = Uri.parse('$_base$path').replace(queryParameters: query);
+      final r = await (method == 'POST'
+              ? http.post(uri, headers: headers, body: jsonEncode(body ?? {}))
+              : http.get(uri, headers: headers))
+          .timeout(const Duration(seconds: 25));
+      // Com App Id inexistente a APsystems devolve HTTP 500 (página HTML), não um código JSON.
+      if (r.statusCode >= 500 && !r.body.trimLeft().startsWith('{')) {
+        throw ProviderError(
+            'APsystems recusou o acesso (HTTP ${r.statusCode}). Confira o App Id e o App Secret; se estiverem certos, a APsystems pode estar fora do ar.');
+      }
+      final j = decodeJson('APsystems', r.statusCode, r.body);
+      final code = toDouble(j['code'])?.toInt() ?? -1;
+      if (code == 0) return j['data'];
+      if (code == 1001) return null; // sem dados
+      if (code >= 2000 && code < 2005) {
+        throw CredentialError('APsystems recusou as chaves (codigo $code). Confira o App Id e o App Secret.');
+      }
+      if (code == 2005 || (code >= 7000 && code < 8000)) {
+        throw ProviderError('APsystems: limite de acesso da API atingido (codigo $code). Tente mais tarde.');
+      }
+      throw ProviderError('APsystems $path: codigo $code');
+    }
+
+    final singleSid = cred.extraStr('sid');
+    final scope = singleSid.isEmpty ? 'installer' : 'user';
+
+    final systems = <Map>[];
+    if (singleSid.isNotEmpty) {
+      final d = await call('GET', '/user/api/v2/systems/details/$singleSid');
+      systems.add(d is Map ? d : {'sid': singleSid});
+    } else {
+      for (var page = 1; page <= 100; page++) {
+        final d = await call('POST', '/installer/api/v2/systems', body: {'page': page, 'size': 50});
+        final list = (d is Map ? d['systems'] as List? : null) ?? const [];
+        systems.addAll(list.whereType<Map>());
+        final total = d is Map ? toDouble(d['total'])?.toInt() : null;
+        if (list.length < 50 || (total != null && systems.length >= total)) break;
+      }
+    }
+
+    final now = DateTime.now();
+    final month = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+    final plants = <PlantSnapshot>[];
+    for (final s in systems) {
+      final sid = s['sid']?.toString();
+      if (sid == null || sid.isEmpty) continue;
+      final light = toDouble(s['light'])?.toInt();
+      final p = PlantSnapshot(
+        externalId: sid,
+        name: (s['name'] ?? s['username'] ?? 'Sistema $sid').toString(),
+        capacityKwp: toDouble(s['capacity']),
+        // 1 verde, 2 amarelo (alarme), 3 vermelho (sem rede), 4 cinza (sem dados)
+        status: light == 1
+            ? 'online'
+            : light == 2
+                ? 'alarm'
+                : light == 3
+                    ? 'offline'
+                    : 'unknown',
+      );
+      try {
+        final sum = await call('GET', '/$scope/api/v2/systems/summary/$sid');
+        if (sum is Map) {
+          p.todayKwh = toDouble(sum['today']);
+          p.monthKwh = toDouble(sum['month']);
+          p.totalKwh = toDouble(sum['lifetime']);
+        }
+        final days = await call('GET', '/$scope/api/v2/systems/energy/$sid',
+            query: {'energy_level': 'daily', 'date_range': month});
+        if (days is List) {
+          for (var i = 0; i < days.length && i < now.day; i++) {
+            final kwh = toDouble(days[i]);
+            if (kwh != null) p.daily.add(DailyPoint(DateTime(now.year, now.month, i + 1), kwh));
+          }
+        }
+        p.lastUpdate = now;
+      } on CredentialError {
+        rethrow;
+      } on ProviderError catch (e) {
+        if (e.toString().contains('limite')) rethrow;
+      } catch (_) {}
+      plants.add(p);
+    }
+    return plants;
+  }
+}
+EOF
+
+RUN mkdir -p /app/lib/adapters
+RUN cat <<'EOF' > /app/lib/adapters/auxsol.dart
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'adapter.dart';
+
+/// AuxSol Cloud (auxsolcloud.com) — mesmo login do portal/app (cliente ou instalador).
+/// A AuxSol não publica API oficial: usa os endpoints REST do próprio portal,
+/// que podem mudar sem aviso.
+class AuxsolAdapter extends InverterAdapter {
+  @override
+  String get brand => 'auxsol';
+
+  static String get _base => env('AUXSOL_BASE_URL', 'https://eu.auxsolcloud.com/auxsol-api');
+
+  @override
+  Future<List<PlantSnapshot>> fetchPlants(InverterCredential cred) async {
+    final login = await http
+        .post(
+      Uri.parse('$_base/auth/login'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'account': cred.username, 'password': cred.password, 'lang': 'pt-BR'}),
+    )
+        .timeout(const Duration(seconds: 25));
+    final lj = decodeJson('AuxSol Cloud', login.statusCode, login.body);
+    final data = lj['data'];
+    final token = data is Map ? data['access_token'] : null;
+    if (lj['code'] != 'AWX-0000' || token == null) {
+      throw CredentialError('AuxSol Cloud recusou o login: ${lj['msg'] ?? 'e-mail ou senha invalidos'}');
+    }
+    final headers = {'Authorization': 'Bearer $token', 'Accept': 'application/json'};
+
+    Future<dynamic> get(String path, [Map<String, String>? params]) async {
+      final r = await http
+          .get(Uri.parse('$_base$path').replace(queryParameters: params), headers: headers)
+          .timeout(const Duration(seconds: 25));
+      final j = decodeJson('AuxSol Cloud', r.statusCode, r.body);
+      if (j['code'] != 'AWX-0000') throw ProviderError('AuxSol $path: ${j['msg'] ?? j['code']}');
+      return j['data'];
+    }
+
+    // Listas paginadas (padrão {rows, total}); lê todas as páginas.
+    Future<List<Map>> rows(String path) async {
+      final out = <Map>[];
+      final seen = <String>{};
+      for (var page = 1; page <= 50; page++) {
+        final d = await get(path, {'pageNum': '$page', 'pageSize': '100'});
+        final list = d is Map ? d['rows'] : d;
+        final items = (list is List ? list : const []).whereType<Map>().toList();
+        var added = 0;
+        for (final it in items) {
+          final key = (it['plantId'] ?? it['sn'] ?? it['id'] ?? jsonEncode(it)).toString();
+          if (seen.add(key)) {
+            out.add(it);
+            added++;
+          }
+        }
+        final total = d is Map ? toDouble(d['total'])?.toInt() : null;
+        // Para se a página veio vazia, repetida (API ignorou a paginação) ou já tem tudo.
+        if (added == 0 || total == null || out.length >= total) break;
+      }
+      return out;
+    }
+
+    final plantRows = await rows('/archive/plant/list');
+    List<Map> inverters = const [];
+    try {
+      inverters = await rows('/archive/inverter/list');
+    } catch (_) {}
+
+    final now = DateTime.now();
+    Future<PlantSnapshot?> load(Map row) async {
+      final id = (row['plantId'] ?? row['id'])?.toString();
+      if (id == null) return null;
+      final p = PlantSnapshot(
+        externalId: id,
+        name: (row['plantName'] ?? row['name'] ?? 'Usina $id').toString(),
+        capacityKwp: toDouble(row['capacity']),
+      );
+
+      // Soma os inversores da usina (potência e energia vêm por número de série).
+      final invs = inverters.where((i) => i['plantId']?.toString() == id).toList();
+      final statuses = <String>{};
+      double? power, today, month, total;
+      for (final inv in invs) {
+        statuses.add((inv['status'] ?? '').toString());
+        final sn = inv['sn']?.toString();
+        if (sn == null || sn.isEmpty) continue;
+        try {
+          final rt = await get('/analysis/inverterReport/findInverterRealTimeInfoBySnV1', {'sn': sn});
+          final e = rt is Map && rt['energyData'] is Map ? rt['energyData'] as Map : const {};
+          double? add(double? acc, dynamic v) {
+            final d = toDouble(v);
+            return d == null ? acc : (acc ?? 0) + d;
+          }
+
+          power = add(power, e['power']);
+          today = add(today, e['y']);
+          month = add(month, e['ym']);
+          total = add(total, e['yt']);
+          final dt = rt is Map ? DateTime.tryParse((rt['dt'] ?? '').toString().replaceFirst(' ', 'T')) : null;
+          if (dt != null && (p.lastUpdate == null || dt.isAfter(p.lastUpdate!))) p.lastUpdate = dt;
+        } catch (_) {}
+      }
+      p.currentPowerKw = power;
+      p.todayKwh = today;
+      p.monthKwh = month;
+      p.totalKwh = total;
+      // 01 online, 02 offline, 03 alarme, 04 falha
+      p.status = statuses.contains('03') || statuses.contains('04')
+          ? 'alarm'
+          : statuses.contains('01')
+              ? 'online'
+              : statuses.contains('02')
+                  ? 'offline'
+                  : 'unknown';
+
+      // Geração diária do mês (melhor esforço: formato não documentado).
+      try {
+        final rep = await get('/analysis/plantReport/queryPlantReportByPlantId', {
+          'plantId': id,
+          'reportType': '1',
+          'dataItems': '4032',
+          'dataTime': ymd(DateTime(now.year, now.month, 1)),
+        });
+        for (final block in (rep is List ? rep : const []).whereType<Map>()) {
+          if (toDouble(block['dataItem'])?.toInt() != 6) continue;
+          final points = block['dataList'] ?? block['data'] ?? block['list'];
+          for (final pt in (points is List ? points : const []).whereType<Map>()) {
+            final raw = (pt['dt'] ?? '').toString();
+            final day = int.tryParse(raw) ?? DateTime.tryParse(raw)?.day;
+            final kwh = toDouble(pt['value']);
+            if (day == null || kwh == null || day < 1 || day > 31) continue;
+            p.daily.add(DailyPoint(DateTime(now.year, now.month, day), kwh));
+          }
+        }
+      } catch (_) {}
+
+      return p;
+    }
+
+    // Busca até 8 usinas ao mesmo tempo (contas de instalador têm dezenas).
+    final results = List<PlantSnapshot?>.filled(plantRows.length, null);
+    var next = 0;
+    Future<void> worker() async {
+      while (next < plantRows.length) {
+        final i = next++;
+        results[i] = await load(plantRows[i]);
+      }
+    }
+
+    await Future.wait(List.generate(8, (_) => worker()));
+    return results.whereType<PlantSnapshot>().toList();
+  }
+}
+EOF
+
+RUN mkdir -p /app/lib/adapters
+RUN cat <<'EOF' > /app/lib/adapters/deye.dart
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+
+import 'adapter.dart';
+
+/// Deye Cloud — OpenAPI oficial (developer.deyecloud.com). Contas do Brasil ficam no
+/// data center AMEA (Américas) = us1-developer; EU = eu1-developer (via DEYE_BASE_URL).
+/// O app do TAOS (appId/appSecret) é cadastrado uma vez e fica no Easypanel
+/// (DEYE_APP_ID / DEYE_APP_SECRET); cada admin informa o e-mail e senha da
+/// conta Deye Cloud (cliente ou instalador).
+class DeyeAdapter extends InverterAdapter {
+  @override
+  String get brand => 'deye';
+
+  static bool get isConfigured => env('DEYE_APP_ID').isNotEmpty && env('DEYE_APP_SECRET').isNotEmpty;
+
+  @override
+  Future<List<PlantSnapshot>> fetchPlants(InverterCredential cred) async {
+    if (!isConfigured) {
+      throw ProviderError('Integracao Deye ainda nao ativada no servidor (DEYE_APP_ID/DEYE_APP_SECRET).');
+    }
+    var base = cred.extraStr('host');
+    if (base.isEmpty) base = env('DEYE_BASE_URL', 'https://us1-developer.deyecloud.com/v1.0');
+    if (base.endsWith('/')) base = base.substring(0, base.length - 1);
+
+    final loginField = cred.username.contains('@') ? 'email' : 'username';
+    final passwordHash = sha256.convert(utf8.encode(cred.password)).toString();
+
+    // Token pessoal; com companyId vira token "de empresa" (conta de instalador).
+    Future<String> token({String? companyId}) async {
+      final r = await http.post(
+        Uri.parse('$base/account/token?appId=${Uri.encodeQueryComponent(env('DEYE_APP_ID'))}'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'appSecret': env('DEYE_APP_SECRET'),
+          loginField: cred.username,
+          'password': passwordHash,
+          if (companyId != null) 'companyId': companyId,
+        }),
+      );
+      final tj = decodeJson('Deye Cloud', r.statusCode, r.body);
+      final t = tj['accessToken'];
+      if (tj['success'] != true || t == null) {
+        throw CredentialError('Deye Cloud recusou o login: ${tj['msg'] ?? 'verifique e-mail e senha'}');
+      }
+      return t.toString();
+    }
+
+    Future<Map> post(String tok, String path, Map body) async {
+      final r = await http.post(
+        Uri.parse('$base$path'),
+        headers: {'Content-Type': 'application/json', 'Authorization': 'bearer $tok'},
+        body: jsonEncode(body),
+      );
+      final j = decodeJson('Deye Cloud', r.statusCode, r.body);
+      if (j['success'] == false) throw ProviderError('Deye $path: ${j['msg'] ?? j['code']}');
+      return j;
+    }
+
+    // 1) Login pessoal → 2) empresas da conta → 3) um token por empresa.
+    final personal = await token();
+    final tokens = <String>[];
+    try {
+      final info = await post(personal, '/account/info', {});
+      for (final org in (info['orgInfoList'] as List? ?? const []).whereType<Map>()) {
+        final cid = org['companyId']?.toString();
+        if (cid != null) tokens.add(await token(companyId: cid));
+      }
+    } catch (e) {
+      if (e is CredentialError) rethrow;
+    }
+    if (tokens.isEmpty) tokens.add(personal);
+
+    final plants = <PlantSnapshot>[];
+    final tokenOf = <String, String>{};
+    for (final tok in tokens) {
+      var page = 1;
+      while (true) {
+        final r = await post(tok, '/station/list', {'page': page, 'size': 100});
+        final list = (r['stationList'] as List? ?? const []).whereType<Map>().toList();
+        for (final s in list) {
+          final id = s['id'].toString();
+          if (tokenOf.containsKey(id)) continue;
+          tokenOf[id] = tok;
+          final status = (s['connectionStatus'] ?? '').toString().toUpperCase();
+          final last = toDouble(s['lastUpdateTime']);
+          plants.add(PlantSnapshot(
+            externalId: id,
+            name: (s['name'] ?? 'Usina $id').toString(),
+            capacityKwp: toDouble(s['installedCapacity']),
+            currentPowerKw: powerToKw(s['generationPower'], defaultUnit: 'w'),
+            status: status == 'NORMAL'
+                ? 'online'
+                : status.contains('PARTIAL')
+                    ? 'alarm'
+                    : status.contains('OFFLINE')
+                        ? 'offline'
+                        : 'unknown',
+            lastUpdate: last == null
+                ? DateTime.now()
+                : DateTime.fromMillisecondsSinceEpoch((last > 1e12 ? last : last * 1000).toInt()),
+          ));
+        }
+        final total = toDouble(r['total'])?.toInt() ?? list.length;
+        if (list.isEmpty || page * 100 >= total) break;
+        page++;
+      }
+    }
+
+    final now = DateTime.now();
+    for (final p in plants) {
+      try {
+        final latest = await post(tokenOf[p.externalId]!, '/station/latest', {'stationId': int.tryParse(p.externalId) ?? p.externalId});
+        p.currentPowerKw = powerToKw(latest['generationPower'], defaultUnit: 'w') ?? p.currentPowerKw;
+        p.totalKwh = energyToKwh(latest['generationTotal'] ?? latest['totalGeneration']);
+      } catch (_) {}
+      try {
+        final hist = await post(tokenOf[p.externalId]!, '/station/history', {
+          'stationId': int.tryParse(p.externalId) ?? p.externalId,
+          'granularity': 2, // diário
+          'startAt': ymd(DateTime(now.year, now.month, 1)),
+          'endAt': ymd(now),
+        });
+        double sum = 0;
+        for (final item in (hist['stationDataItems'] as List? ?? const []).whereType<Map>()) {
+          final kwh = toDouble(item['generationValue']);
+          final day = toDouble(item['day'])?.toInt();
+          if (kwh == null || day == null) continue;
+          final date = DateTime(
+              toDouble(item['year'])?.toInt() ?? now.year, toDouble(item['month'])?.toInt() ?? now.month, day);
+          p.daily.add(DailyPoint(date, kwh));
+          sum += kwh;
+          if (ymd(date) == ymd(now)) p.todayKwh = kwh;
+        }
+        p.monthKwh = sum;
+      } catch (_) {}
+    }
+    return plants;
+  }
+}
+EOF
+
+RUN mkdir -p /app/lib/adapters
+RUN cat <<'EOF' > /app/lib/adapters/goodwe.dart
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'adapter.dart';
+
+/// GoodWe SEMS Portal — mesmo login do app SEMS (cliente ou instalador).
+/// Endpoints não oficiais do app móvel: podem mudar.
+class GoodweAdapter extends InverterAdapter {
+  @override
+  String get brand => 'goodwe';
+
+  static const _loginUrl = 'https://www.semsportal.com/api/v2/Common/CrossLogin';
+  static final _baseToken = {'version': 'v2.1.0', 'client': 'ios', 'language': 'en'};
+
+  @override
+  Future<List<PlantSnapshot>> fetchPlants(InverterCredential cred) async {
+    final login = await http.post(
+      Uri.parse(_loginUrl),
+      headers: {'Content-Type': 'application/json', 'Token': jsonEncode(_baseToken)},
+      body: jsonEncode({'account': cred.username, 'pwd': cred.password}),
+    );
+    final lj = decodeJson('GoodWe SEMS', login.statusCode, login.body);
+    final data = lj['data'];
+    if (lj['hasError'] == true || data is! Map || data['token'] == null) {
+      throw CredentialError('GoodWe SEMS recusou o login: ${lj['msg'] ?? 'usuario ou senha invalidos'}');
+    }
+    var api = (lj['api'] ?? 'https://www.semsportal.com/api/').toString();
+    if (!api.endsWith('/')) api = '$api/';
+    final headers = {
+      'Content-Type': 'application/json',
+      'Token': jsonEncode({..._baseToken, ...Map<String, dynamic>.from(data)}),
+    };
+
+    Future<Map> post(String path, Map body) async {
+      final r = await http.post(Uri.parse('$api$path'), headers: headers, body: jsonEncode(body));
+      return decodeJson('GoodWe SEMS', r.statusCode, r.body);
+    }
+
+    // Lista de usinas: tenta os endpoints conhecidos; o admin também pode
+    // informar o ID da usina manualmente (extra.stationId).
+    final ids = <String>{};
+    final manual = cred.extraStr('stationId');
+    if (manual.isNotEmpty) ids.addAll(manual.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty));
+    if (ids.isEmpty) {
+      for (final attempt in [
+        () => post('v2/HistoryData/QueryPowerStationByHistory', {}),
+        () => post('v1/PowerStationMonitor/QueryPowerStationMonitorForApp',
+            {'page_index': 1, 'page_size': 100, 'orderby': '', 'powerstation_status': '', 'key': ''}),
+      ]) {
+        try {
+          final r = await attempt();
+          final d = r['data'];
+          final list = d is List ? d : (d is Map ? (d['list'] ?? d['records']) : null);
+          if (list is List) {
+            for (final item in list.whereType<Map>()) {
+              final id = item['powerstation_id'] ?? item['powerStationId'] ?? item['id'] ?? item['pw_id'];
+              if (id != null && id.toString().isNotEmpty) ids.add(id.toString());
+            }
+          }
+          if (ids.isNotEmpty) break;
+        } catch (_) {}
+      }
+    }
+    if (ids.isEmpty) {
+      throw ProviderError('Login OK, mas nao encontramos usinas nessa conta GoodWe. Informe o ID da usina do SEMS.');
+    }
+
+    final plants = <PlantSnapshot>[];
+    for (final id in ids) {
+      final r = await post('v2/PowerStation/GetMonitorDetailByPowerstationId', {'powerStationId': id});
+      final d = r['data'];
+      if (d is! Map) continue;
+      final info = d['info'] as Map? ?? const {};
+      final kpi = d['kpi'] as Map? ?? const {};
+      final snap = PlantSnapshot(
+        externalId: id,
+        name: (info['stationname'] ?? 'Usina $id').toString(),
+        capacityKwp: toDouble(info['capacity']),
+        currentPowerKw: powerToKw(kpi['pac'], defaultUnit: 'w'),
+        todayKwh: energyToKwh(kpi['power']),
+        monthKwh: energyToKwh(kpi['month_generation']),
+        totalKwh: energyToKwh(kpi['total_power']),
+        lastUpdate: DateTime.now(),
+      );
+      // SEMS: -1 offline, 0 aguardando, 1 gerando, 2 falha
+      switch (toDouble(info['status'])?.toInt()) {
+        case 1:
+          snap.status = 'online';
+          break;
+        case -1:
+          snap.status = 'offline';
+          break;
+        case 2:
+          snap.status = 'alarm';
+          break;
+        default:
+          snap.status = (snap.currentPowerKw ?? 0) > 0 ? 'online' : 'unknown';
+      }
+      plants.add(snap);
+    }
+    return plants;
+  }
+}
+EOF
+
+RUN mkdir -p /app/lib/adapters
+RUN cat <<'EOF' > /app/lib/adapters/growatt.dart
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+
+import 'adapter.dart';
+
+/// Growatt ShineServer — usa o mesmo login do app ShinePhone (conta do cliente
+/// ou do instalador). Endpoints não oficiais do app móvel: podem mudar.
+class GrowattAdapter extends InverterAdapter {
+  @override
+  String get brand => 'growatt';
+
+  static const _ua = 'Dalvik/2.1.0 (Linux; U; Android 12; SM-G975F Build/SP1A.210812.016)';
+
+  /// Hash MD5 do app Growatt: '0' nas posições pares vira 'c'.
+  static String hashPassword(String password) {
+    final chars = md5.convert(utf8.encode(password)).toString().split('');
+    for (var i = 0; i < chars.length; i += 2) {
+      if (chars[i] == '0') chars[i] = 'c';
+    }
+    return chars.join();
+  }
+
+  /// Token da OpenAPI oficial (ShineServer › Setting › Account Management ›
+  /// API Secret Key token): texto longo sem espaços. Senha comum cai no login antigo.
+  static bool looksLikeToken(String v) => v.length >= 24 && !v.contains(' ');
+
+  @override
+  Future<List<PlantSnapshot>> fetchPlants(InverterCredential cred) async {
+    final token = cred.extraStr('token').isNotEmpty ? cred.extraStr('token') : cred.password;
+    if (looksLikeToken(token)) {
+      try {
+        return await _fetchOpenApi(cred, token);
+      } on CredentialError {
+        if (cred.extraStr('token').isNotEmpty) rethrow;
+        // Pode ser só uma senha longa: tenta o login do app abaixo.
+      }
+    }
+    return _fetchLegacy(cred);
+  }
+
+  /// OpenAPI V1 oficial: https://openapi.growatt.com/v1/ com cabeçalho `token`.
+  Future<List<PlantSnapshot>> _fetchOpenApi(InverterCredential cred, String token) async {
+    var host = cred.extraStr('host');
+    String base;
+    if (host.contains('openapi')) {
+      base = host.startsWith('http') ? host : 'https://$host';
+      base = base.replaceAll(RegExp(r'/+$'), '');
+      if (!base.endsWith('/v1')) base = '$base/v1';
+    } else {
+      base = env('GROWATT_OPENAPI_URL', 'https://openapi.growatt.com/v1');
+    }
+    final headers = {'token': token};
+
+    Future<Map> call(String path, Map<String, String> q) async {
+      final r = await http
+          .get(Uri.parse('$base/$path').replace(queryParameters: q), headers: headers)
+          .timeout(const Duration(seconds: 25));
+      final j = decodeJson('Growatt OpenAPI', r.statusCode, r.body);
+      final code = toDouble(j['error_code'])?.toInt() ?? -1;
+      if (code != 0) {
+        final msg = (j['error_msg'] ?? j['msg'] ?? 'erro $code').toString();
+        final low = msg.toLowerCase();
+        if (low.contains('token') || low.contains('permission') || code == 10011 || code == 10014) {
+          throw CredentialError('Growatt recusou o token da API ($msg). Gere de novo em Setting › Account Management › API Secret Key token.');
+        }
+        if (low.contains('frequen') || low.contains('limit') || code == 10012) {
+          throw ProviderError('Growatt: limite de chamadas da API atingido, tente em alguns minutos.');
+        }
+        throw ProviderError('Growatt OpenAPI $path: $msg');
+      }
+      final d = j['data'];
+      return d is Map ? d : const {};
+    }
+
+    // 1) Usinas (paginado, 100 por página).
+    final rows = <Map>[];
+    for (var page = 1; page <= 50; page++) {
+      final d = await call('plant/list', {'page': '$page', 'perpage': '100'});
+      final list = (d['plants'] as List? ?? const []).whereType<Map>().toList();
+      rows.addAll(list);
+      final count = toDouble(d['count'])?.toInt() ?? rows.length;
+      if (list.isEmpty || rows.length >= count) break;
+    }
+
+    final now = DateTime.now();
+    final first = DateTime(now.year, now.month, 1);
+    final plants = <PlantSnapshot>[];
+    for (final p in rows) {
+      final id = (p['plant_id'] ?? p['id']).toString();
+      final snap = PlantSnapshot(
+        externalId: id,
+        name: (p['name'] ?? p['plant_name'] ?? 'Usina $id').toString(),
+        capacityKwp: toDouble(p['peak_power']),
+        currentPowerKw: powerToKw(p['current_power'], defaultUnit: 'w'),
+        totalKwh: energyToKwh(p['total_energy']),
+        lastUpdate: now,
+      );
+      // status: 1 online, 0/4 offline, 2/3 aguardando/falha.
+      final st = toDouble(p['status'])?.toInt();
+      snap.status = switch (st) { 1 => 'online', 0 || 4 => 'offline', 2 || 3 => 'alarm', _ => 'unknown' };
+
+      try {
+        final d = await call('plant/data', {'plant_id': id});
+        snap.currentPowerKw = powerToKw(d['current_power'], defaultUnit: 'w') ?? snap.currentPowerKw;
+        snap.todayKwh = energyToKwh(d['today_energy']);
+        snap.monthKwh = energyToKwh(d['monthly_energy']);
+        snap.totalKwh = energyToKwh(d['total_energy']) ?? snap.totalKwh;
+        final lu = DateTime.tryParse((d['last_update_time'] ?? '').toString());
+        if (lu != null) snap.lastUpdate = lu;
+      } on CredentialError {
+        rethrow;
+      } catch (_) {}
+
+      // Geração diária do mês (a API aceita no máximo 7 dias por chamada).
+      try {
+        var start = first;
+        while (!start.isAfter(now)) {
+          var end = start.add(const Duration(days: 6));
+          if (end.isAfter(now)) end = now;
+          final d = await call('plant/energy', {
+            'plant_id': id,
+            'start_date': ymd(start),
+            'end_date': ymd(end),
+            'time_unit': 'day',
+            'perpage': '100',
+          });
+          for (final e in (d['energys'] as List? ?? const []).whereType<Map>()) {
+            final day = DateTime.tryParse((e['date'] ?? '').toString());
+            final kwh = energyToKwh(e['energy']);
+            if (day != null && kwh != null) snap.daily.add(DailyPoint(day, kwh));
+          }
+          start = end.add(const Duration(days: 1));
+        }
+        if (snap.monthKwh == null && snap.daily.isNotEmpty) {
+          snap.monthKwh = snap.daily.fold<double>(0, (a, b) => a + b.kwh);
+        }
+      } on CredentialError {
+        rethrow;
+      } catch (_) {}
+      plants.add(snap);
+    }
+    return plants;
+  }
+
+  Future<List<PlantSnapshot>> _fetchLegacy(InverterCredential cred) async {
+    var base = cred.extraStr('host');
+    if (base.isEmpty) base = 'https://server.growatt.com/';
+    if (!base.startsWith('http')) base = 'https://$base';
+    if (!base.endsWith('/')) base = '$base/';
+
+    final jar = CookieJar();
+    final loginResp = await http.post(
+      Uri.parse('${base}newTwoLoginAPI.do'),
+      headers: {'User-Agent': _ua, 'Content-Type': 'application/x-www-form-urlencoded'},
+      body: {'userName': cred.username, 'password': hashPassword(cred.password)},
+    );
+    jar.absorb(loginResp.headers);
+    final back = decodeJson('Growatt', loginResp.statusCode, loginResp.body)['back'] as Map? ?? const {};
+    if (back['success'] != true) {
+      throw CredentialError('Growatt recusou o login: ${back['msg'] ?? back['error'] ?? 'usuario ou senha invalidos'}');
+    }
+    final userId = ((back['user'] as Map?)?['id'] ?? back['userId']).toString();
+
+    final headers = {'User-Agent': _ua, 'Cookie': jar.header};
+    final listResp = await http.get(
+      Uri.parse('${base}PlantListAPI.do?userId=$userId'),
+      headers: headers,
+    );
+    final listBack = decodeJson('Growatt', listResp.statusCode, listResp.body)['back'] as Map? ?? const {};
+    final rows = (listBack['data'] as List? ?? const []).whereType<Map>();
+
+    final now = DateTime.now();
+    final month = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+    final plants = <PlantSnapshot>[];
+    for (final p in rows) {
+      final snap = PlantSnapshot(
+        externalId: p['plantId'].toString(),
+        name: (p['plantName'] ?? 'Usina ${p['plantId']}').toString(),
+        currentPowerKw: powerToKw(p['currentPower'], defaultUnit: 'w'),
+        todayKwh: energyToKwh(p['todayEnergy']),
+        totalKwh: energyToKwh(p['totalEnergy']),
+        capacityKwp: powerToKw(p['nominalPower'], defaultUnit: 'w'),
+        lastUpdate: now,
+      );
+      snap.status = (snap.currentPowerKw ?? 0) > 0 ? 'online' : 'unknown';
+
+      // Geração diária do mês corrente (type=2 = mês).
+      try {
+        final detail = await http.get(
+          Uri.parse('${base}PlantDetailAPI.do?plantId=${snap.externalId}&type=2&date=$month'),
+          headers: headers,
+        );
+        final dBack = decodeJson('Growatt', detail.statusCode, detail.body)['back'] as Map? ?? const {};
+        final data = dBack['data'];
+        if (data is Map) {
+          double sum = 0;
+          data.forEach((day, value) {
+            final d = int.tryParse(day.toString());
+            final kwh = toDouble(value);
+            if (d != null && kwh != null) {
+              snap.daily.add(DailyPoint(DateTime(now.year, now.month, d), kwh));
+              sum += kwh;
+            }
+          });
+          snap.monthKwh = sum;
+        }
+        final plantData = dBack['plantData'];
+        if (plantData is Map && snap.capacityKwp == null) {
+          snap.capacityKwp = powerToKw(plantData['nominalPower'], defaultUnit: 'w');
+        }
+      } catch (_) {
+        // Histórico é opcional; segue com os valores atuais.
+      }
+      plants.add(snap);
+    }
+    return plants;
+  }
+}
+EOF
+
+RUN mkdir -p /app/lib/adapters
+RUN cat <<'EOF' > /app/lib/adapters/hoymiles.dart
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart' as c;
+import 'package:cryptography/cryptography.dart';
+import 'package:http/http.dart' as http;
+
+import 'adapter.dart';
+
+/// Hoymiles S-Miles Cloud — mesmo login do S-Miles Installer / Enduser
+/// (cliente ou instalador). A Hoymiles não publica API: usa os endpoints do
+/// próprio portal, que podem mudar sem aviso. Contas do app "S-Miles Home"
+/// (microinversor de varanda) usam outra API e não são suportadas aqui.
+class HoymilesAdapter extends InverterAdapter {
+  @override
+  String get brand => 'hoymiles';
+
+  static String get _base => env('HOYMILES_BASE_URL', 'https://neapi.hoymiles.com');
+  static const _headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'User-Agent': 'Mozilla/5.0 (TAOS CRM monitoring)',
+  };
+
+  static Future<Map> _post(String path, Map body, {String? token}) async {
+    final r = await http
+        .post(
+          Uri.parse('$_base$path'),
+          headers: {..._headers, if (token != null) 'Authorization': token},
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 25));
+    return decodeJson('Hoymiles S-Miles', r.statusCode, r.body);
+  }
+
+  static bool _ok(Map j) => j['status']?.toString() == '0';
+
+  static List<int> _saltBytes(String a) {
+    final hex = RegExp(r'^[0-9a-fA-F]+$');
+    if (a.length.isEven && hex.hasMatch(a)) {
+      return [for (var i = 0; i < a.length; i += 2) int.parse(a.substring(i, i + 2), radix: 16)];
+    }
+    try {
+      return base64.decode(a);
+    } catch (_) {
+      return utf8.encode(a);
+    }
+  }
+
+  static String _hex(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+
+  /// Login v3 (pre-insp + desafio). Sem sal: tenta os formatos antigos; por
+  /// fim o login v0 (MD5). Para na primeira recusa de senha para não bloquear a conta.
+  static Future<String> _login(String user, String password) async {
+    String? lastMsg;
+    Future<String?> v3(Future<String> Function(Map data) challenge) async {
+      final pre = await _post('/iam/pub/3/auth/pre-insp', {'u': user});
+      if (!_ok(pre)) {
+        lastMsg = pre['message']?.toString();
+        return null;
+      }
+      final data = pre['data'] is Map ? pre['data'] as Map : pre;
+      final ch = await challenge(data);
+      final r = await _post('/iam/pub/3/auth/login', {'u': user, 'ch': ch, 'n': data['n']});
+      if (_ok(r) && r['data'] is Map && (r['data'] as Map)['token'] != null) {
+        return (r['data'] as Map)['token'].toString();
+      }
+      lastMsg = r['message']?.toString();
+      return null;
+    }
+
+    final pw = utf8.encode(password);
+    final md5hex = c.md5.convert(pw).toString();
+
+    // Descobre se a conta usa sal (Argon2id) ou o formato sem sal.
+    final probe = await _post('/iam/pub/3/auth/pre-insp', {'u': user});
+    final probeData = probe['data'] is Map ? probe['data'] as Map : probe;
+    final salt = probeData['a']?.toString();
+
+    final attempts = <Future<String> Function(Map)>[
+      if (salt != null && salt.isNotEmpty)
+        (d) async {
+          final key = await Argon2id(parallelism: 1, memory: 32768, iterations: 3, hashLength: 32)
+              .deriveKey(secretKey: SecretKey(pw), nonce: _saltBytes(d['a'].toString()));
+          return _hex(await key.extractBytes());
+        }
+      else ...[
+        (d) async => '$md5hex.${base64.encode(c.sha256.convert(pw).bytes)}',
+        (d) async => c.sha256.convert(pw).toString(),
+      ],
+    ];
+    for (final a in attempts) {
+      final t = await v3(a);
+      if (t != null) return t;
+    }
+
+    final legacy = await _post('/iam/pub/0/auth/login', {'user_name': user, 'password': md5hex});
+    if (_ok(legacy) && legacy['data'] is Map && (legacy['data'] as Map)['token'] != null) {
+      return (legacy['data'] as Map)['token'].toString();
+    }
+    final msg = legacy['message']?.toString() ?? lastMsg ?? 'usuario ou senha invalidos';
+    if (msg.toLowerCase().contains('home')) {
+      throw CredentialError('Essa conta e do app S-Miles Home, que nao e suportado. Use uma conta do S-Miles Installer ou S-Miles Enduser.');
+    }
+    throw CredentialError('Hoymiles S-Miles recusou o login: $msg');
+  }
+
+  @override
+  Future<List<PlantSnapshot>> fetchPlants(InverterCredential cred) async {
+    final token = await _login(cred.username.trim(), cred.password);
+
+    Future<Map> api(String path, Map body) async {
+      final j = await _post(path, body, token: token);
+      if (!_ok(j)) throw ProviderError('Hoymiles $path: ${j['message'] ?? j['status']}');
+      return j['data'] is Map ? j['data'] as Map : const {};
+    }
+
+    final stations = <Map>[];
+    for (var page = 1; page <= 50; page++) {
+      final d = await api('/pvm/api/0/station/select_by_page', {'page_size': 100, 'page_num': page});
+      final list = (d['list'] as List? ?? const []).whereType<Map>().toList();
+      stations.addAll(list);
+      final total = toDouble(d['total'])?.toInt();
+      if (list.length < 100 || (total != null && stations.length >= total)) break;
+    }
+
+    Future<PlantSnapshot> load(Map s) async {
+      final id = s['id'].toString();
+      final sid = int.tryParse(id) ?? id;
+      final p = PlantSnapshot(
+        externalId: id,
+        name: (s['name'] ?? 'Usina $id').toString(),
+        capacityKwp: powerToKw(s['capacitor'] ?? s['capacity'], defaultUnit: 'kw'),
+      );
+      // Alertas vêm em warn_data (ex.: s_uoff = offline, s_ustable = instável).
+      final warn = s['warn_data'] is Map ? s['warn_data'] as Map : const {};
+      bool flag(String k) => warn[k] == true || warn[k]?.toString() == '1';
+      try {
+        final r = await api('/pvm-data/api/0/station/data/count_station_real_data', {'sid': sid});
+        p.currentPowerKw = powerToKw(r['real_power'], defaultUnit: 'w');
+        p.todayKwh = energyToKwh(r['today_eq'], defaultUnit: 'wh');
+        p.monthKwh = energyToKwh(r['month_eq'], defaultUnit: 'wh');
+        p.totalKwh = energyToKwh(r['total_eq'], defaultUnit: 'wh');
+        p.capacityKwp ??= powerToKw(r['capacitor'], defaultUnit: 'kw');
+        final t = (r['last_data_time'] ?? r['data_time'])?.toString();
+        if (t != null) p.lastUpdate = DateTime.tryParse(t.replaceFirst(' ', 'T'));
+      } catch (_) {}
+      p.status = flag('s_uoff')
+          ? 'offline'
+          : (flag('s_ustable') || flag('s_uid') || flag('l3_warn') || flag('g_warn'))
+              ? 'alarm'
+              : p.lastUpdate != null && DateTime.now().difference(p.lastUpdate!).inHours > 24
+                  ? 'offline'
+                  : 'online';
+      return p;
+    }
+
+    // Até 6 usinas ao mesmo tempo.
+    final results = List<PlantSnapshot?>.filled(stations.length, null);
+    var next = 0;
+    Future<void> worker() async {
+      while (next < stations.length) {
+        final i = next++;
+        results[i] = await load(stations[i]);
+      }
+    }
+
+    await Future.wait(List.generate(6, (_) => worker()));
+    return results.whereType<PlantSnapshot>().toList();
+  }
+}
+EOF
+
+RUN mkdir -p /app/lib/adapters
+RUN cat <<'EOF' > /app/lib/adapters/huawei.dart
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'adapter.dart';
+
+/// Huawei FusionSolar — Northbound API oficial (thirdData).
+/// O admin cria um "usuário de API" na conta de instalador do FusionSolar
+/// (Sistema > Gerenciamento de empresa > Northbound) e informa usuário + senha.
+class HuaweiAdapter extends InverterAdapter {
+  @override
+  String get brand => 'huawei';
+
+  @override
+  Future<List<PlantSnapshot>> fetchPlants(InverterCredential cred) async {
+    // Servidor informado pelo admin primeiro; depois os conhecidos. O Brasil
+    // fica no la5 (América Latina). Se um nome não resolver na rede, tenta o próximo.
+    var custom = cred.extraStr('host');
+    custom = custom.replaceAll(RegExp(r'^https?://'), '').replaceAll(RegExp(r'/.*$'), '');
+    final hosts = <String>{
+      if (custom.isNotEmpty) custom,
+      'la5.fusionsolar.huawei.com',
+      'intl.fusionsolar.huawei.com',
+      'eu5.fusionsolar.huawei.com',
+    }.toList();
+
+    final jar = CookieJar();
+    late String base;
+    http.Response? login;
+    Object? netError;
+    for (final h in hosts) {
+      try {
+        base = 'https://$h/thirdData';
+        login = await http
+            .post(
+              Uri.parse('$base/login'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'userName': cred.username, 'systemCode': cred.password}),
+            )
+            .timeout(const Duration(seconds: 25));
+        break;
+      } catch (e) {
+        netError = e; // DNS/conexão: tenta o próximo servidor
+      }
+    }
+    if (login == null) {
+      throw ProviderError('Nao foi possivel conectar ao FusionSolar ($netError). Confira o campo Servidor FusionSolar.');
+    }
+    jar.absorb(login.headers);
+    final lj = decodeJson('Huawei FusionSolar', login.statusCode, login.body);
+    final xsrf = login.headers['xsrf-token'] ?? jar['XSRF-TOKEN'];
+    if (lj['success'] != true || xsrf == null) {
+      if (lj['failCode'] == 407) throw ProviderError('Huawei: limite de chamadas atingido, tente mais tarde.');
+      if (lj['failCode'] == 20400) {
+        throw CredentialError('FusionSolar recusou o login: usuario de API (Northbound) ou senha invalidos. Nao e o login normal do app.');
+      }
+      throw CredentialError('FusionSolar recusou o login (failCode ${lj['failCode']}): ${lj['message'] ?? 'verifique usuario de API e senha'}');
+    }
+
+    Future<dynamic> call(String path, Map body) async {
+      final r = await http.post(
+        Uri.parse('$base/$path'),
+        headers: {'Content-Type': 'application/json', 'XSRF-TOKEN': xsrf, 'Cookie': jar.header},
+        body: jsonEncode(body),
+      );
+      final j = decodeJson('Huawei FusionSolar', r.statusCode, r.body);
+      if (j['success'] != true) {
+        if (j['failCode'] == 407) throw ProviderError('Huawei: limite de chamadas atingido ($path).');
+        throw ProviderError('Huawei $path falhou: ${j['message'] ?? j['failCode']}');
+      }
+      return j['data'];
+    }
+
+    // 1) Usinas
+    final plants = <String, PlantSnapshot>{};
+    var page = 1;
+    while (true) {
+      final data = await call('stations', {'pageNo': page, 'pageSize': 100});
+      final list = (data is Map ? data['list'] : null) as List? ?? const [];
+      for (final s in list.whereType<Map>()) {
+        final code = s['plantCode'].toString();
+        var cap = toDouble(s['capacity']);
+        // A API informa a capacidade em MW; usinas < 1 MW chegam fracionadas.
+        if (cap != null && cap < 1) cap = cap * 1000;
+        plants[code] = PlantSnapshot(
+          externalId: code,
+          name: (s['plantName'] ?? code).toString(),
+          capacityKwp: cap,
+          lastUpdate: DateTime.now(),
+        );
+      }
+      final pageCount = toDouble(data is Map ? data['pageCount'] : null)?.toInt() ?? 1;
+      if (page >= pageCount || list.isEmpty) break;
+      page++;
+    }
+    if (plants.isEmpty) return [];
+
+    // A API aceita até 100 usinas por chamada.
+    final codes = plants.keys.toList();
+    for (var i = 0; i < codes.length; i += 100) {
+      final chunk = codes.sublist(i, i + 100 > codes.length ? codes.length : i + 100).join(',');
+
+      // 2) Geração do dia/mês/total e saúde
+      final kpis = await call('getStationRealKpi', {'stationCodes': chunk});
+      for (final k in (kpis as List? ?? const []).whereType<Map>()) {
+        final p = plants[k['stationCode'].toString()];
+        final m = k['dataItemMap'] as Map? ?? const {};
+        if (p == null) continue;
+        p.todayKwh = toDouble(m['day_power']);
+        p.monthKwh = toDouble(m['month_power']);
+        p.totalKwh = toDouble(m['total_power']);
+        switch (toDouble(m['real_health_state'])?.toInt()) {
+          case 1:
+            p.status = 'offline';
+            break;
+          case 2:
+            p.status = 'alarm';
+            break;
+          case 3:
+            p.status = 'online';
+            break;
+        }
+      }
+
+      // 3) Potência atual somando os inversores
+      try {
+        final devs = await call('getDevList', {'stationCodes': chunk}) as List? ?? const [];
+        final byType = <int, List<Map>>{};
+        for (final d in devs.whereType<Map>()) {
+          final t = toDouble(d['devTypeId'])?.toInt();
+          if (t == 1 || t == 38) byType.putIfAbsent(t!, () => []).add(d);
+        }
+        for (final entry in byType.entries) {
+          final ids = entry.value.map((d) => d['id'].toString()).join(',');
+          final real = await call('getDevRealKpi', {'devIds': ids, 'devTypeId': entry.key}) as List? ?? const [];
+          final stationOf = {for (final d in entry.value) d['id'].toString(): d['stationCode'].toString()};
+          for (final r in real.whereType<Map>()) {
+            final p = plants[stationOf[r['devId'].toString()]];
+            final kw = toDouble((r['dataItemMap'] as Map?)?['active_power']);
+            if (p != null && kw != null) p.currentPowerKw = (p.currentPowerKw ?? 0) + kw;
+          }
+        }
+      } on ProviderError {
+        // Potência instantânea é opcional (limite de chamadas é rígido na Huawei).
+      }
+    }
+    return plants.values.toList();
+  }
+}
+EOF
+
+RUN mkdir -p /app/lib/adapters
+RUN cat <<'EOF' > /app/lib/adapters/solis.dart
+import 'dart:convert';
+import 'dart:io' show HttpDate;
+
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+
+import 'adapter.dart';
+
+/// SolisCloud Platform API (oficial). Cada conta SolisCloud (cliente ou
+/// instalador) pede o acesso de API à Solis e recebe um KeyId + KeySecret,
+/// que o admin informa no lugar de usuário e senha.
+/// Assinatura: HMAC-SHA1 de "POST\nContent-MD5\nContent-Type\nDate\nPath".
+class SolisAdapter extends InverterAdapter {
+  @override
+  String get brand => 'solis';
+
+  static String get _base => env('SOLIS_BASE_URL', 'https://www.soliscloud.com:13333');
+  static const _contentType = 'application/json;charset=UTF-8';
+
+  @override
+  Future<List<PlantSnapshot>> fetchPlants(InverterCredential cred) async {
+    final keyId = cred.username.trim();
+    final secret = cred.password.trim();
+
+    Future<Map> post(String path, Map body) async {
+      final payload = jsonEncode(body);
+      final md5b64 = base64.encode(md5.convert(utf8.encode(payload)).bytes);
+      final date = HttpDate.format(DateTime.now().toUtc());
+      final toSign = 'POST\n$md5b64\n$_contentType\n$date\n$path';
+      final sign = base64.encode(Hmac(sha1, utf8.encode(secret)).convert(utf8.encode(toSign)).bytes);
+      final r = await http
+          .post(
+            Uri.parse('$_base$path'),
+            headers: {
+              'Content-Type': _contentType,
+              'Content-MD5': md5b64,
+              'Date': date,
+              'Authorization': 'API $keyId:$sign',
+            },
+            body: payload,
+          )
+          .timeout(const Duration(seconds: 25));
+      // 401/403 aqui quase sempre é KeyId/KeySecret errados ou API não liberada.
+      if (r.statusCode == 401 || r.statusCode == 403) {
+        throw CredentialError(
+            'SolisCloud recusou as chaves (HTTP ${r.statusCode}). Confira o KeyId e o KeySecret e se a API esta liberada na conta.');
+      }
+      final j = decodeJson('SolisCloud', r.statusCode, r.body);
+      final ok = j['success'] == true || j['code']?.toString() == '0';
+      if (!ok) {
+        final msg = (j['msg'] ?? j['code']).toString();
+        if (RegExp(r'sign|auth|key|permission', caseSensitive: false).hasMatch(msg)) {
+          throw CredentialError('SolisCloud recusou as chaves: $msg');
+        }
+        throw ProviderError('SolisCloud $path: $msg');
+      }
+      return j;
+    }
+
+    // Valor + unidade separada (ex.: dayEnergy=12.3, dayEnergyStr="kWh").
+    String? wu(Map m, String field) => m[field] == null ? null : '${m[field]} ${m['${field}Str'] ?? ''}';
+
+    final records = <Map>[];
+    for (var page = 1; page <= 50; page++) {
+      final r = await post('/v1/api/userStationList', {'pageNo': page, 'pageSize': 100});
+      final pageData = r['data'] is Map ? (r['data'] as Map)['page'] : null;
+      final list = (pageData is Map ? pageData['records'] : null) as List? ?? const [];
+      records.addAll(list.whereType<Map>());
+      final total = pageData is Map ? toDouble(pageData['total'])?.toInt() : null;
+      if (list.isEmpty || total == null || records.length >= total) break;
+    }
+
+    final now = DateTime.now();
+    final plants = <PlantSnapshot>[];
+    for (final s in records) {
+      final id = s['id']?.toString();
+      if (id == null) continue;
+      final state = toDouble(s['state'])?.toInt();
+      final ts = toDouble(s['dataTimestamp']);
+      final p = PlantSnapshot(
+        externalId: id,
+        name: (s['stationName'] ?? s['sno'] ?? 'Usina $id').toString(),
+        capacityKwp: powerToKw(wu(s, 'capacity') ?? s['capacity'], defaultUnit: 'kw'),
+        currentPowerKw: powerToKw(wu(s, 'power'), defaultUnit: 'kw'),
+        todayKwh: energyToKwh(wu(s, 'dayEnergy')),
+        monthKwh: energyToKwh(wu(s, 'monthEnergy')),
+        totalKwh: energyToKwh(wu(s, 'allEnergy')),
+        // 1 online, 2 offline, 3 alarme
+        status: state == 1
+            ? 'online'
+            : state == 2
+                ? 'offline'
+                : state == 3
+                    ? 'alarm'
+                    : 'unknown',
+        lastUpdate: ts == null ? null : DateTime.fromMillisecondsSinceEpoch((ts > 1e12 ? ts : ts * 1000).toInt()),
+      );
+
+      // Geração diária do mês corrente (limite da API: poucas req/s por chave).
+      try {
+        await Future.delayed(const Duration(milliseconds: 400));
+        final m = await post('/v1/api/stationMonth', {
+          'id': id,
+          'money': (s['money'] ?? 'BRL').toString(),
+          'month': '${now.year}-${now.month.toString().padLeft(2, '0')}',
+          'timeZone': int.tryParse(env('SOLIS_TIMEZONE', '-3')) ?? -3,
+        });
+        for (final d in (m['data'] as List? ?? const []).whereType<Map>()) {
+          final date = DateTime.tryParse((d['dateStr'] ?? '').toString()) ??
+              (toDouble(d['date']) != null ? DateTime.fromMillisecondsSinceEpoch(toDouble(d['date'])!.toInt()) : null);
+          final kwh = energyToKwh(wu(d, 'energy'));
+          if (date == null || kwh == null) continue;
+          p.daily.add(DailyPoint(DateTime(date.year, date.month, date.day), kwh));
+        }
+      } catch (e) {
+        if (e is CredentialError) rethrow;
+      }
+      plants.add(p);
+    }
+    return plants;
+  }
+}
+EOF
+
+RUN mkdir -p /app/lib
+RUN cat <<'EOF' > /app/lib/alert_service.dart
+import 'adapters/adapter.dart';
+import 'firestore_admin.dart';
+
+/// Alertas de usina (detecção). O envio (WhatsApp/push) e o "CIENTE" ficam
+/// no mavis-bot, que observa os campos `notifyPending` / `resolvedPending`.
+///
+/// monitoring_alerts/{plantDocId__tipo} (um documento por problema; ao voltar
+/// a falhar depois de resolvido, o mesmo documento vira um problema novo):
+///   companyId, plantId, plantName, brand, clientName, type, title, detail,
+///   status: open|resolved, openedAt, lastSeenAt, resolvedAt,
+///   acked, ackedAt, ackedBy, ackedVia, notifyPending, resolvedPending
+class AlertService {
+  /// Hora local da verificação diária (padrão 10h) e fuso (padrão Brasília, -3).
+  static int get checkHour => int.tryParse(env('MONITORING_ALERT_HOUR', '10')) ?? 10;
+  static int get tzOffset => int.tryParse(env('MONITORING_TZ_OFFSET', '-3')) ?? -3;
+
+  static DateTime localNow() => DateTime.now().toUtc().add(Duration(hours: tzOffset));
+
+  static const _titles = {
+    'stopped': 'Usina parada',
+    'offline': 'Sem comunicação',
+    'alarm': 'Inversor em alarme',
+    'account_error': 'Conta do portal com erro',
+  };
+
+  static String alertId(String plantId, String type) => '${plantId}__$type';
+
+  static String _brandLabel(String b) => const {
+        'growatt': 'Growatt',
+        'goodwe': 'GoodWe',
+        'huawei': 'Huawei',
+        'deye': 'Deye',
+        'solis': 'Solis',
+        'auxsol': 'Auxsol',
+        'hoymiles': 'Hoymiles',
+        'apsystems': 'APsystems',
+        'sungrow': 'Sungrow',
+      }[b] ??
+      b;
+
+  static String _kwh(double v) => '${v.toStringAsFixed(v >= 100 ? 0 : 1).replaceAll('.', ',')} kWh';
+
+  static bool _running = false;
+  static String? _lastDailyRun;
+
+  /// Chamado após cada sincronização: roda a verificação completa uma vez por
+  /// dia (a partir da hora configurada) e, nas outras vezes, só fecha os
+  /// problemas resolvidos.
+  static Future<void> afterSync() async {
+    final now = localNow();
+    final today = ymd(now);
+    if (now.hour >= checkHour && _lastDailyRun != today) {
+      final done = await FirestoreAdmin.get('monitoring_alert_runs/$today');
+      if (done == null) {
+        await runCheck(daily: true);
+        return;
+      }
+      _lastDailyRun = today;
+    }
+    await runCheck(daily: false);
+  }
+
+  /// Verifica todas as empresas (ou só uma).
+  /// [daily]: abre alertas novos e repete o aviso dos abertos e não confirmados.
+  /// Sem [daily]: só marca como resolvidos os que voltaram ao normal.
+  static Future<Map<String, dynamic>> runCheck({bool daily = true, String? companyId}) async {
+    if (_running) return {'ok': false, 'error': 'Verificação já em andamento.'};
+    _running = true;
+    final now = DateTime.now();
+    final local = localNow();
+    final today = ymd(local);
+    final yesterday = ymd(local.subtract(const Duration(days: 1)));
+    var opened = 0, reminded = 0, resolved = 0, open = 0;
+    try {
+      final plants = companyId == null
+          ? await FirestoreAdmin.list('monitoring_plants')
+          : await FirestoreAdmin.where('monitoring_plants', 'companyId', companyId);
+      final accounts = {
+        for (final a in companyId == null
+            ? await FirestoreAdmin.list('monitoring_accounts')
+            : await FirestoreAdmin.where('monitoring_accounts', 'companyId', companyId))
+          a.id: a.data
+      };
+      final existing = {
+        for (final a in companyId == null
+            ? await FirestoreAdmin.list('monitoring_alerts')
+            : await FirestoreAdmin.where('monitoring_alerts', 'companyId', companyId))
+          a.id: a.data
+      };
+
+      // Problemas encontrados agora: id › dados.
+      final found = <String, Map<String, dynamic>>{};
+
+      // Conta com erro: um alerta só, em vez de um por usina.
+      final badAccounts = <String>{};
+      for (final e in accounts.entries) {
+        final st = (e.value['status'] ?? 'ok').toString();
+        if (st == 'ok') continue;
+        badAccounts.add(e.key);
+        final brand = (e.value['brand'] ?? '').toString();
+        found[alertId(e.key, 'account_error')] = {
+          'companyId': e.value['companyId'],
+          'plantId': e.key,
+          'plantName': (e.value['label'] ?? e.value['username'] ?? 'Conta ${_brandLabel(brand)}').toString(),
+          'brand': brand,
+          'type': 'account_error',
+          'detail': st == 'invalid_credentials'
+              ? 'O portal ${_brandLabel(brand)} recusou o login. As usinas dessa conta não estão sendo atualizadas.'
+              : 'Não foi possível sincronizar com o portal ${_brandLabel(brand)}: ${e.value['errorMessage'] ?? 'erro'}',
+        };
+      }
+
+      for (final p in plants) {
+        final d = p.data;
+        if (badAccounts.contains(d['accountId'])) continue; // dados desatualizados
+        final status = (d['status'] ?? 'unknown').toString();
+        final brand = (d['brand'] ?? '').toString();
+        final base = {
+          'companyId': d['companyId'],
+          'plantId': p.id,
+          'plantName': (d['name'] ?? 'Usina').toString(),
+          'brand': brand,
+          'clientName': d['clientName'],
+        };
+        if (status == 'offline') {
+          found[alertId(p.id, 'offline')] = {
+            ...base,
+            'type': 'offline',
+            'detail': 'O portal ${_brandLabel(brand)} não recebe dados dessa usina (Wi-Fi ou datalogger).',
+          };
+          continue;
+        }
+        if (status == 'alarm') {
+          found[alertId(p.id, 'alarm')] = {
+            ...base,
+            'type': 'alarm',
+            'detail': 'O portal ${_brandLabel(brand)} mostra o inversor em alarme.',
+          };
+        }
+        // Parada: gerou ontem e hoje nada (só depois da hora da verificação).
+        if (local.hour >= checkHour || existing[alertId(p.id, 'stopped')]?['status'] == 'open') {
+          final todayKwh = toDouble(d['todayKwh']) ?? 0;
+          final power = toDouble(d['currentPowerKw']) ?? 0;
+          if (todayKwh <= 0.05 && power <= 0) {
+            final y = await FirestoreAdmin.get('${p.path}/daily/$yesterday');
+            final yKwh = toDouble(y?['kwh']) ?? 0;
+            final wasOpen = existing[alertId(p.id, 'stopped')]?['status'] == 'open';
+            if (yKwh > 0.5 || wasOpen) {
+              found[alertId(p.id, 'stopped')] = {
+                ...base,
+                'type': 'stopped',
+                'detail': yKwh > 0.5
+                    ? 'Gerou ${_kwh(yKwh)} ontem e hoje está em 0 kWh.'
+                    : 'Continua sem gerar hoje.',
+              };
+            }
+          }
+        }
+      }
+
+      // Abre / reabre / lembra.
+      for (final e in found.entries) {
+        final old = existing[e.key];
+        final isOpen = old != null && old['status'] == 'open';
+        final data = <String, dynamic>{
+          ...e.value,
+          'title': _titles[e.value['type']],
+          'lastSeenAt': now,
+        };
+        if (!isOpen) {
+          if (!daily && e.value['type'] == 'stopped') continue;
+          data.addAll({
+            'status': 'open',
+            'openedAt': now,
+            'openedDay': today,
+            'resolvedAt': null,
+            'acked': false,
+            'ackedAt': null,
+            'ackedBy': null,
+            'ackedVia': null,
+            'notifyPending': true,
+            'resolvedPending': false,
+            'lastNotifyDay': today,
+          });
+          opened++;
+        } else if (daily && old['acked'] != true && old['lastNotifyDay'] != today) {
+          data['notifyPending'] = true; // lembrete diário até alguém dar "CIENTE"
+          data['lastNotifyDay'] = today;
+          reminded++;
+        }
+        await FirestoreAdmin.set('monitoring_alerts/${e.key}', data);
+        open++;
+      }
+
+      // Resolve o que voltou ao normal.
+      for (final e in existing.entries) {
+        if (e.value['status'] != 'open' || found.containsKey(e.key)) continue;
+        if (companyId != null && e.value['companyId'] != companyId) continue;
+        await FirestoreAdmin.set('monitoring_alerts/${e.key}', {
+          'status': 'resolved',
+          'resolvedAt': now,
+          'notifyPending': false,
+          'resolvedPending': true,
+        });
+        resolved++;
+      }
+
+      if (daily && companyId == null) {
+        await FirestoreAdmin.set('monitoring_alert_runs/$today', {'ranAt': now, 'opened': opened, 'open': open});
+        _lastDailyRun = today;
+      }
+      print('🚨 [alerts] ${daily ? 'verificação' : 'revisão'}: $opened novos, $reminded lembretes, '
+          '$resolved resolvidos, $open abertos');
+      return {'ok': true, 'opened': opened, 'reminded': reminded, 'resolved': resolved, 'open': open};
+    } catch (e) {
+      print('❌ [alerts] falhou: $e');
+      return {'ok': false, 'error': e.toString()};
+    } finally {
+      _running = false;
+    }
+  }
+}
+EOF
+
+RUN mkdir -p /app/lib
+RUN cat <<'EOF' > /app/lib/auth.dart
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import 'firestore_admin.dart';
+
+/// Usuário autenticado que chamou o serviço.
+class CallerUser {
+  final String uid;
+  final String email;
+  final String role;
+  final String companyId;
+  final String name;
+  CallerUser(this.uid, this.email, this.role, this.companyId, this.name);
+
+  bool get isSuperAdmin => Auth.masterEmails.contains(email.toLowerCase());
+  bool get isAdmin => isSuperAdmin || role.toLowerCase() == 'admin';
+}
+
+class AuthException implements Exception {
+  final int status;
+  final String message;
+  AuthException(this.status, this.message);
+  @override
+  String toString() => message;
+}
+
+/// Valida o ID Token do Firebase enviado pelo app (header `Authorization: Bearer`)
+/// usando o endpoint oficial `accounts:lookup` do Identity Toolkit.
+class Auth {
+  static const masterEmails = {'admin@admin.com.br', 'heitorklaus@hotmail.com'};
+
+  // Chave pública Web do Firebase (a mesma que vai no app). Pode ser trocada por env.
+  static String get _webApiKey =>
+      (Platform.environment['FIREBASE_WEB_API_KEY'] ?? 'AIzaSyCivcacxMkIVXRi5gSdL1aAOVr5T-huOpQ')
+          .trim();
+
+  static final Map<String, (CallerUser, DateTime)> _cache = {};
+
+  static Future<CallerUser> requireAdmin(String? authHeader) async {
+    final user = await verify(authHeader);
+    if (!user.isAdmin) {
+      throw AuthException(403, 'Apenas o ADMIN da conta pode gerenciar o monitoramento.');
+    }
+    return user;
+  }
+
+  static Future<CallerUser> verify(String? authHeader) async {
+    final token = (authHeader ?? '').replaceFirst(RegExp(r'^Bearer\s+', caseSensitive: false), '').trim();
+    if (token.isEmpty) throw AuthException(401, 'Token de autenticacao ausente.');
+
+    final cached = _cache[token];
+    if (cached != null && DateTime.now().isBefore(cached.$2)) return cached.$1;
+
+    final resp = await http.post(
+      Uri.parse('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=$_webApiKey'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'idToken': token}),
+    );
+    if (resp.statusCode != 200) throw AuthException(401, 'Sessao invalida ou expirada.');
+    final users = (jsonDecode(resp.body) as Map)['users'] as List? ?? const [];
+    if (users.isEmpty) throw AuthException(401, 'Usuario nao encontrado.');
+    final authUser = users.first as Map;
+    final uid = authUser['localId'].toString();
+    final email = (authUser['email'] ?? '').toString();
+
+    final profile = await FirestoreAdmin.get('users/$uid') ?? const {};
+    final companyId = (profile['companyId'] ?? '').toString().trim();
+    final user = CallerUser(
+      uid,
+      email,
+      (profile['role'] ?? 'user').toString(),
+      companyId.isEmpty ? uid : companyId,
+      (profile['name'] ?? email).toString(),
+    );
+    _cache[token] = (user, DateTime.now().add(const Duration(minutes: 5)));
+    if (_cache.length > 500) _cache.clear();
+    return user;
+  }
+}
+EOF
+
+RUN mkdir -p /app/lib
+RUN cat <<'EOF' > /app/lib/crypto_box.dart
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+
+/// Criptografia AES-256-GCM das senhas dos portais dos inversores.
+/// A chave fica só na variável de ambiente `MONITORING_ENCRYPTION_KEY`
+/// (32 bytes em base64). Sem ela o serviço se recusa a salvar credenciais.
+class CryptoBox {
+  static final _algo = AesGcm.with256bits();
+  static const _prefix = 'v1:';
+
+  static SecretKey _key() {
+    final raw = (Platform.environment['MONITORING_ENCRYPTION_KEY'] ?? '').trim();
+    if (raw.isEmpty) {
+      throw StateError('Variavel MONITORING_ENCRYPTION_KEY nao configurada.');
+    }
+    List<int> bytes;
+    try {
+      bytes = base64Decode(raw);
+    } catch (_) {
+      // Não repassar a exceção: ela traria o conteúdo da chave para o log.
+      throw StateError('MONITORING_ENCRYPTION_KEY invalida: nao e base64.');
+    }
+    if (bytes.length != 32) {
+      throw StateError('MONITORING_ENCRYPTION_KEY deve ter 32 bytes em base64.');
+    }
+    return SecretKey(bytes);
+  }
+
+  static bool get isConfigured {
+    try {
+      _key();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<String> encrypt(String plain) async {
+    final box = await _algo.encrypt(
+      utf8.encode(plain),
+      secretKey: _key(),
+      nonce: _algo.newNonce(),
+    );
+    return _prefix + base64Encode(box.concatenation());
+  }
+
+  static Future<String> decrypt(String encoded) async {
+    if (!encoded.startsWith(_prefix)) {
+      throw StateError('Formato de credencial desconhecido.');
+    }
+    final box = SecretBox.fromConcatenation(
+      base64Decode(encoded.substring(_prefix.length)),
+      nonceLength: _algo.nonceLength,
+      macLength: _algo.macAlgorithm.macLength,
+    );
+    final plain = await _algo.decrypt(box, secretKey: _key());
+    return utf8.decode(plain);
+  }
+}
+EOF
+
+RUN mkdir -p /app/lib
+RUN cat <<'EOF' > /app/lib/firestore_admin.dart
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
+import 'package:http/http.dart' as http;
+
+/// Documento lido do Firestore (id + campos já decodificados).
+class FsDoc {
+  final String id;
+  final String path;
+  final Map<String, dynamic> data;
+  FsDoc(this.id, this.path, this.data);
+}
+
+/// Cliente REST do Cloud Firestore autenticado com a conta de serviço
+/// (`FIREBASE_SERVICE_ACCOUNT_JSON`). Ignora as regras de segurança, por isso
+/// só o backend acessa as coleções sensíveis (ex.: `monitoring_credentials`).
+class FirestoreAdmin {
+  static const String projectId = 'mavis-crm-80885';
+  static const String _root =
+      'https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents';
+
+  static String? _token;
+  static DateTime? _tokenExpiry;
+
+  static Map<String, dynamic> _serviceAccount() {
+    final raw = (Platform.environment['FIREBASE_SERVICE_ACCOUNT_JSON'] ?? '').trim();
+    if (raw.isEmpty) {
+      throw StateError('Variavel FIREBASE_SERVICE_ACCOUNT_JSON nao configurada.');
+    }
+    // Nunca repassar a exceção original: ela inclui o conteúdo (segredo) da variável.
+    try {
+      final sa = jsonDecode(raw);
+      if (sa is Map<String, dynamic> && sa['client_email'] != null && sa['private_key'] != null) {
+        return sa;
+      }
+    } catch (_) {}
+    throw StateError(
+        'FIREBASE_SERVICE_ACCOUNT_JSON invalida: deve ser o JSON da conta de servico do Firebase '
+        '(com client_email e private_key).');
+  }
+
+  static bool get isConfigured {
+    try {
+      _serviceAccount();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<String> _accessToken() async {
+    if (_token != null && _tokenExpiry != null && DateTime.now().isBefore(_tokenExpiry!)) {
+      return _token!;
+    }
+    final sa = _serviceAccount();
+    final now = DateTime.now().toUtc();
+    final jwt = JWT({
+      'iss': sa['client_email'].toString(),
+      'scope': 'https://www.googleapis.com/auth/datastore',
+      'aud': 'https://oauth2.googleapis.com/token',
+      'iat': now.millisecondsSinceEpoch ~/ 1000,
+      'exp': now.add(const Duration(minutes: 55)).millisecondsSinceEpoch ~/ 1000,
+    });
+    final signed = jwt.sign(
+      RSAPrivateKey(sa['private_key'].toString().replaceAll(r'\n', '\n')),
+      algorithm: JWTAlgorithm.RS256,
+    );
+    final resp = await http.post(
+      Uri.parse('https://oauth2.googleapis.com/token'),
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: {
+        'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+        'assertion': signed,
+      },
+    );
+    if (resp.statusCode != 200) {
+      throw StateError('Falha OAuth2 Firebase: ${resp.body}');
+    }
+    _token = (jsonDecode(resp.body) as Map)['access_token'].toString();
+    _tokenExpiry = DateTime.now().add(const Duration(minutes: 50));
+    return _token!;
+  }
+
+  static Future<Map<String, String>> _headers() async => {
+        'Authorization': 'Bearer ${await _accessToken()}',
+        'Content-Type': 'application/json',
+      };
+
+  static String newId() {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    final rnd = Random.secure();
+    return List.generate(20, (_) => chars[rnd.nextInt(chars.length)]).join();
+  }
+
+  /// Lê um documento. Retorna null se não existir.
+  static Future<Map<String, dynamic>?> get(String path) async {
+    final resp = await http.get(Uri.parse('$_root/$path'), headers: await _headers());
+    if (resp.statusCode == 404) return null;
+    _check(resp, 'get $path');
+    final json = jsonDecode(resp.body) as Map<String, dynamic>;
+    return decodeFields(json['fields'] as Map<String, dynamic>? ?? {});
+  }
+
+  /// Cria/atualiza um documento. Com [merge] = true só os campos informados
+  /// são alterados (os demais, como `clientId`, são preservados).
+  static Future<void> set(String path, Map<String, dynamic> data, {bool merge = true}) async {
+    var url = '$_root/$path';
+    if (merge && data.isNotEmpty) {
+      final mask = data.keys
+          .map((k) => 'updateMask.fieldPaths=${Uri.encodeQueryComponent(_quoteField(k))}')
+          .join('&');
+      url = '$url?$mask';
+    }
+    final resp = await http.patch(
+      Uri.parse(url),
+      headers: await _headers(),
+      body: jsonEncode({'fields': encodeFields(data)}),
+    );
+    _check(resp, 'set $path');
+  }
+
+  static Future<void> delete(String path) async {
+    final resp = await http.delete(Uri.parse('$_root/$path'), headers: await _headers());
+    if (resp.statusCode == 404) return;
+    _check(resp, 'delete $path');
+  }
+
+  /// Lista todos os documentos de uma coleção (com paginação).
+  static Future<List<FsDoc>> list(String collectionPath) async {
+    final result = <FsDoc>[];
+    String? pageToken;
+    do {
+      final q = pageToken == null ? '' : '&pageToken=$pageToken';
+      final resp = await http.get(
+        Uri.parse('$_root/$collectionPath?pageSize=300$q'),
+        headers: await _headers(),
+      );
+      if (resp.statusCode == 404) break;
+      _check(resp, 'list $collectionPath');
+      final json = jsonDecode(resp.body) as Map<String, dynamic>;
+      for (final d in (json['documents'] as List? ?? const [])) {
+        result.add(_toDoc(d as Map<String, dynamic>));
+      }
+      pageToken = json['nextPageToken'] as String?;
+    } while (pageToken != null && pageToken.isNotEmpty);
+    return result;
+  }
+
+  /// Consulta simples `where field == value` numa coleção de primeiro nível.
+  static Future<List<FsDoc>> where(String collection, String field, dynamic value) async {
+    final resp = await http.post(
+      Uri.parse('$_root:runQuery'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'structuredQuery': {
+          'from': [
+            {'collectionId': collection}
+          ],
+          'where': {
+            'fieldFilter': {
+              'field': {'fieldPath': field},
+              'op': 'EQUAL',
+              'value': encodeValue(value),
+            }
+          },
+        }
+      }),
+    );
+    _check(resp, 'query $collection');
+    final rows = jsonDecode(resp.body) as List;
+    return rows
+        .whereType<Map>()
+        .where((r) => r['document'] != null)
+        .map((r) => _toDoc(Map<String, dynamic>.from(r['document'] as Map)))
+        .toList();
+  }
+
+  static FsDoc _toDoc(Map<String, dynamic> d) {
+    final name = d['name'].toString();
+    final path = name.split('/documents/').last;
+    return FsDoc(
+      path.split('/').last,
+      path,
+      decodeFields(d['fields'] as Map<String, dynamic>? ?? {}),
+    );
+  }
+
+  static String _quoteField(String k) =>
+      RegExp(r'^[A-Za-z_][A-Za-z_0-9]*$').hasMatch(k) ? k : '`$k`';
+
+  static void _check(http.Response resp, String op) {
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw StateError('Firestore $op falhou (${resp.statusCode}): ${resp.body}');
+    }
+  }
+
+  // ───── Codificação de valores ─────
+
+  static Map<String, dynamic> encodeFields(Map<String, dynamic> data) =>
+      data.map((k, v) => MapEntry(k, encodeValue(v)));
+
+  static Map<String, dynamic> encodeValue(dynamic v) {
+    if (v == null) return {'nullValue': null};
+    if (v is bool) return {'booleanValue': v};
+    if (v is int) return {'integerValue': v.toString()};
+    if (v is double) {
+      if (v.isNaN || v.isInfinite) return {'nullValue': null};
+      return {'doubleValue': v};
+    }
+    if (v is DateTime) return {'timestampValue': v.toUtc().toIso8601String()};
+    if (v is String) return {'stringValue': v};
+    if (v is Map) {
+      return {
+        'mapValue': {'fields': encodeFields(Map<String, dynamic>.from(v))}
+      };
+    }
+    if (v is Iterable) {
+      return {
+        'arrayValue': {'values': v.map(encodeValue).toList()}
+      };
+    }
+    return {'stringValue': v.toString()};
+  }
+
+  static Map<String, dynamic> decodeFields(Map<String, dynamic> fields) =>
+      fields.map((k, v) => MapEntry(k, decodeValue(v as Map<String, dynamic>)));
+
+  static dynamic decodeValue(Map<String, dynamic> v) {
+    if (v.containsKey('stringValue')) return v['stringValue'];
+    if (v.containsKey('integerValue')) return int.tryParse(v['integerValue'].toString());
+    if (v.containsKey('doubleValue')) return (v['doubleValue'] as num).toDouble();
+    if (v.containsKey('booleanValue')) return v['booleanValue'];
+    if (v.containsKey('timestampValue')) return DateTime.tryParse(v['timestampValue'].toString());
+    if (v.containsKey('mapValue')) {
+      return decodeFields(
+          Map<String, dynamic>.from((v['mapValue'] as Map)['fields'] as Map? ?? {}));
+    }
+    if (v.containsKey('arrayValue')) {
+      final values = (v['arrayValue'] as Map)['values'] as List? ?? const [];
+      return values.map((e) => decodeValue(Map<String, dynamic>.from(e as Map))).toList();
+    }
+    return null;
+  }
+}
+EOF
+
+RUN mkdir -p /app/lib
+RUN cat <<'EOF' > /app/lib/sync_service.dart
+import 'adapters/adapter.dart';
+import 'adapters/apsystems.dart';
+import 'adapters/auxsol.dart';
+import 'adapters/deye.dart';
+import 'adapters/goodwe.dart';
+import 'adapters/growatt.dart';
+import 'adapters/hoymiles.dart';
+import 'adapters/huawei.dart';
+import 'adapters/solis.dart';
+import 'alert_service.dart';
+import 'crypto_box.dart';
+import 'firestore_admin.dart';
+
+/// Coleções:
+/// - monitoring_credentials/{accountId}  → só backend (senha criptografada)
+/// - monitoring_accounts/{accountId}     → leitura pela empresa (sem segredo)
+/// - monitoring_plants/{accountId_extId} → leitura pela empresa; admin vincula cliente
+/// - monitoring_plants/{id}/daily/{yyyy-MM-dd}
+class SyncService {
+  static final Map<String, InverterAdapter> adapters = {
+    'growatt': GrowattAdapter(),
+    'goodwe': GoodweAdapter(),
+    'huawei': HuaweiAdapter(),
+    'deye': DeyeAdapter(),
+    'auxsol': AuxsolAdapter(),
+    'solis': SolisAdapter(),
+    'hoymiles': HoymilesAdapter(),
+    'apsystems': ApsystemsAdapter(),
+  };
+
+  /// Marcas e se estão ativas neste servidor.
+  static Map<String, bool> brandsAvailability() => {
+        'growatt': true,
+        'goodwe': true,
+        'huawei': true,
+        'deye': DeyeAdapter.isConfigured,
+        'sungrow': false,
+        'solis': true,
+        'auxsol': true,
+        'hoymiles': true,
+        'apsystems': true,
+      };
+
+  static String plantDocId(String accountId, String externalId) =>
+      '${accountId}_${externalId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '-')}';
+
+  /// Valida a credencial no portal do fabricante, salva e importa as usinas.
+  static Future<Map<String, dynamic>> createAccount({
+    required String companyId,
+    required String createdByUserId,
+    required String createdByUserName,
+    required String brand,
+    required String label,
+    required String username,
+    required String password,
+    required Map<String, dynamic> extra,
+  }) async {
+    final adapter = adapters[brand];
+    if (adapter == null || brandsAvailability()[brand] != true) {
+      throw ProviderError('Marca "$brand" ainda nao disponivel.');
+    }
+    final cred = InverterCredential(brand: brand, username: username, password: password, extra: extra);
+    final plants = await adapter.fetchPlants(cred); // lança CredentialError se login falhar
+
+    // Mesma conta já conectada nesta empresa? Atualiza em vez de duplicar.
+    String? existing;
+    for (final d in await FirestoreAdmin.where('monitoring_credentials', 'username', username)) {
+      if (d.data['companyId'] == companyId && d.data['brand'] == brand) existing = d.id;
+    }
+    final id = existing ?? FirestoreAdmin.newId();
+    final now = DateTime.now();
+    await FirestoreAdmin.set('monitoring_credentials/$id', {
+      'companyId': companyId,
+      'brand': brand,
+      'username': username,
+      'passwordEnc': await CryptoBox.encrypt(password),
+      'extra': extra,
+      'createdAt': now,
+    }, merge: false);
+    await FirestoreAdmin.set('monitoring_accounts/$id', {
+      'companyId': companyId,
+      'brand': brand,
+      'label': label.isEmpty ? username : label,
+      'username': username,
+      'status': 'ok',
+      'errorMessage': null,
+      'plantsCount': plants.length,
+      'lastSyncAt': now,
+      'createdAt': now,
+      'createdByUserId': createdByUserId,
+      'createdByUserName': createdByUserName,
+    }, merge: false);
+    await _savePlants(id, companyId, brand, plants);
+    return {'accountId': id, 'plantsCount': plants.length};
+  }
+
+  static Future<void> deleteAccount(String accountId) async {
+    final plants = await FirestoreAdmin.where('monitoring_plants', 'accountId', accountId);
+    for (final p in plants) {
+      for (final d in await FirestoreAdmin.list('${p.path}/daily')) {
+        await FirestoreAdmin.delete(d.path);
+      }
+      await FirestoreAdmin.delete(p.path);
+    }
+    await FirestoreAdmin.delete('monitoring_credentials/$accountId');
+    await FirestoreAdmin.delete('monitoring_accounts/$accountId');
+  }
+
+  /// Sincroniza uma conta. Nunca lança: grava o erro na conta.
+  static Future<Map<String, dynamic>> syncAccount(String accountId) async {
+    final c = await FirestoreAdmin.get('monitoring_credentials/$accountId');
+    if (c == null) return {'ok': false, 'error': 'Conta nao encontrada'};
+    final brand = c['brand'].toString();
+    final companyId = c['companyId'].toString();
+    try {
+      final adapter = adapters[brand];
+      if (adapter == null) throw ProviderError('Marca $brand sem adaptador.');
+      final cred = InverterCredential(
+        brand: brand,
+        username: c['username'].toString(),
+        password: await CryptoBox.decrypt(c['passwordEnc'].toString()),
+        extra: Map<String, dynamic>.from(c['extra'] as Map? ?? const {}),
+      );
+      final plants = await adapter.fetchPlants(cred);
+      await _savePlants(accountId, companyId, brand, plants);
+      await FirestoreAdmin.set('monitoring_accounts/$accountId', {
+        'status': 'ok',
+        'errorMessage': null,
+        'plantsCount': plants.length,
+        'lastSyncAt': DateTime.now(),
+      });
+      return {'ok': true, 'plantsCount': plants.length};
+    } catch (e) {
+      await FirestoreAdmin.set('monitoring_accounts/$accountId', {
+        'status': e is CredentialError ? 'invalid_credentials' : 'error',
+        'errorMessage': e.toString(),
+        'lastAttemptAt': DateTime.now(),
+      });
+      return {'ok': false, 'error': e.toString()};
+    }
+  }
+
+  static bool _running = false;
+
+  /// Roda em loop pelo servidor (a cada N minutos).
+  static Future<void> syncAll() async {
+    if (_running) return;
+    _running = true;
+    final started = DateTime.now();
+    var ok = 0, fail = 0;
+    try {
+      final creds = await FirestoreAdmin.list('monitoring_credentials');
+      for (final c in creds) {
+        final r = await syncAccount(c.id);
+        r['ok'] == true ? ok++ : fail++;
+      }
+    } catch (e) {
+      print('❌ [monitoring] syncAll falhou: $e');
+    } finally {
+      _running = false;
+      print('🔄 [monitoring] sync concluido: $ok ok, $fail falhas em '
+          '${DateTime.now().difference(started).inSeconds}s');
+    }
+    // Alertas de usina parada / sem comunicação (verificação diária + resolvidos).
+    await AlertService.afterSync();
+  }
+
+  static Future<void> _savePlants(
+      String accountId, String companyId, String brand, List<PlantSnapshot> plants) async {
+    final now = DateTime.now();
+    for (final p in plants) {
+      final docId = plantDocId(accountId, p.externalId);
+      final path = 'monitoring_plants/$docId';
+      // merge: preserva clientId/clientName que o admin vinculou.
+      await FirestoreAdmin.set(path, {
+        'companyId': companyId,
+        'accountId': accountId,
+        'brand': brand,
+        'externalId': p.externalId,
+        'name': p.name,
+        'capacityKwp': p.capacityKwp,
+        'currentPowerKw': p.currentPowerKw,
+        'todayKwh': p.todayKwh,
+        'monthKwh': p.monthKwh,
+        'totalKwh': p.totalKwh,
+        'status': p.status,
+        'lastUpdate': p.lastUpdate ?? now,
+        'syncedAt': now,
+      });
+      final days = {for (final d in p.daily) ymd(d.date): d.kwh};
+      if (p.todayKwh != null) days[ymd(now)] = p.todayKwh!;
+      for (final e in days.entries) {
+        await FirestoreAdmin.set('$path/daily/${e.key}', {
+          'date': e.key,
+          'kwh': e.value,
+          'companyId': companyId,
+        });
+      }
+    }
+  }
+}
+EOF
+
+RUN mkdir -p /app/bin
+RUN cat <<'EOF' > /app/bin/server.dart
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:shelf/shelf.dart';
+import 'package:shelf/shelf_io.dart' as io;
+import 'package:shelf_router/shelf_router.dart';
+
+import 'package:monitoring_microservice/adapters/adapter.dart';
+import 'package:monitoring_microservice/alert_service.dart';
+import 'package:monitoring_microservice/auth.dart';
+import 'package:monitoring_microservice/crypto_box.dart';
+import 'package:monitoring_microservice/firestore_admin.dart';
+import 'package:monitoring_microservice/sync_service.dart';
+
+const _cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+Response _json(int status, Object body) => Response(
+      status,
+      body: jsonEncode(body),
+      headers: {'Content-Type': 'application/json; charset=utf-8', ..._cors},
+    );
+
+Middleware _corsMiddleware() => (inner) => (req) async {
+      if (req.method == 'OPTIONS') return Response.ok('', headers: _cors);
+      final resp = await inner(req);
+      return resp.change(headers: _cors);
+    };
+
+Future<Map<String, dynamic>> _body(Request req) async {
+  final text = await req.readAsString();
+  if (text.trim().isEmpty) return {};
+  return Map<String, dynamic>.from(jsonDecode(text) as Map);
+}
+
+/// Garante que a conta pertence à empresa do admin (super admin vê todas).
+Future<void> _ensureOwnership(CallerUser user, String accountId) async {
+  final acc = await FirestoreAdmin.get('monitoring_accounts/$accountId');
+  if (acc == null) throw AuthException(404, 'Conta de inversor nao encontrada.');
+  if (!user.isSuperAdmin && acc['companyId'] != user.companyId) {
+    throw AuthException(403, 'Essa conta pertence a outra empresa.');
+  }
+}
+
+Future<Response> _guard(Future<Response> Function() fn) async {
+  try {
+    return await fn();
+  } on AuthException catch (e) {
+    return _json(e.status, {'error': e.message});
+  } on CredentialError catch (e) {
+    print('⚠️ [monitoring] credencial recusada: ${e.message}');
+    return _json(422, {'error': e.message, 'code': 'invalid_credentials'});
+  } on ProviderError catch (e) {
+    print('⚠️ [monitoring] erro do fabricante: ${e.message}');
+    return _json(424, {'error': e.message, 'code': 'provider_error'});
+  } catch (e, st) {
+    print('❌ [monitoring] $e\n$st');
+    return _json(422, {'error': 'Erro interno: $e', 'code': 'internal_error'});
+  }
+}
+
+void main(List<String> args) async {
+  final app = Router();
+
+  app.get('/health', (Request r) => _json(200, {
+        'status': 'online',
+        'service': 'TAOS Monitoring Microservice',
+        'firebaseConfigured': FirestoreAdmin.isConfigured,
+        'encryptionConfigured': CryptoBox.isConfigured,
+        'brands': SyncService.brandsAvailability(),
+        'timestamp': DateTime.now().toIso8601String(),
+      }));
+
+  app.get('/monitoring/brands', (Request r) => _json(200, SyncService.brandsAvailability()));
+
+  // Cadastra conta: valida login no portal, salva criptografado e importa usinas.
+  app.post('/monitoring/accounts', (Request r) => _guard(() async {
+        final user = await Auth.requireAdmin(r.headers['authorization']);
+        final b = await _body(r);
+        final brand = (b['brand'] ?? '').toString().trim().toLowerCase();
+        print('🔌 [monitoring] nova conta: marca=$brand empresa=${user.companyId}');
+        final username = (b['username'] ?? '').toString().trim();
+        final password = (b['password'] ?? '').toString();
+        if (brand.isEmpty || username.isEmpty || password.isEmpty) {
+          return _json(400, {'error': 'Informe marca, usuario e senha.'});
+        }
+        final result = await SyncService.createAccount(
+          companyId: user.companyId,
+          createdByUserId: user.uid,
+          createdByUserName: user.name,
+          brand: brand,
+          label: (b['label'] ?? '').toString().trim(),
+          username: username,
+          password: password,
+          extra: Map<String, dynamic>.from(b['extra'] as Map? ?? const {})
+            ..removeWhere((k, v) => v == null || v.toString().trim().isEmpty),
+        );
+        return _json(200, {'success': true, ...result});
+      }));
+
+  app.post('/monitoring/accounts/sync', (Request r) => _guard(() async {
+        final user = await Auth.requireAdmin(r.headers['authorization']);
+        final id = ((await _body(r))['accountId'] ?? '').toString();
+        await _ensureOwnership(user, id);
+        return _json(200, await SyncService.syncAccount(id));
+      }));
+
+  app.post('/monitoring/accounts/delete', (Request r) => _guard(() async {
+        final user = await Auth.requireAdmin(r.headers['authorization']);
+        final id = ((await _body(r))['accountId'] ?? '').toString();
+        await _ensureOwnership(user, id);
+        await SyncService.deleteAccount(id);
+        return _json(200, {'success': true});
+      }));
+
+  // Verificação de alertas na hora (botão "Verificar agora" do app).
+  // Usa os dados da última sincronização (feita a cada 15 minutos).
+  app.post('/monitoring/alerts/check', (Request r) => _guard(() async {
+        final user = await Auth.requireAdmin(r.headers['authorization']);
+        final all = user.isSuperAdmin && (await _body(r))['all'] == true;
+        final cid = all ? null : user.companyId;
+        print('🚨 [alerts] verificação manual por ${user.email} (empresa ${cid ?? 'todas'})');
+        return _json(200, await AlertService.runCheck(daily: true, companyId: cid));
+      }));
+
+  final handler = const Pipeline().addMiddleware(_corsMiddleware()).addHandler(app.call);
+  final port = int.tryParse(Platform.environment['PORT'] ?? '') ?? 8080;
+  await io.serve(handler, InternetAddress.anyIPv4, port);
+  print('☀️ [monitoring] servidor na porta $port');
+
+  // Loop de sincronização em segundo plano.
+  final minutes = int.tryParse(Platform.environment['MONITORING_SYNC_MINUTES'] ?? '') ?? 15;
+  if (FirestoreAdmin.isConfigured && CryptoBox.isConfigured) {
+    Timer(const Duration(seconds: 30), SyncService.syncAll);
+    Timer.periodic(Duration(minutes: minutes), (_) => SyncService.syncAll());
+    print('⏱️ [monitoring] sincronizacao automatica a cada $minutes min');
+  } else {
+    print('⚠️ [monitoring] FIREBASE_SERVICE_ACCOUNT_JSON / MONITORING_ENCRYPTION_KEY ausentes: sync desligado');
+  }
+}
+EOF
+
+RUN dart compile exe bin/server.dart -o bin/server
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=build /app/bin/server /app/bin/server
+
+EXPOSE 8080
+CMD ["/app/bin/server"]

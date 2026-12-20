@@ -58,6 +58,9 @@ import 'widgets/support_chat_fab.dart';
 import 'widgets/super_admin_profit_alert_dialog.dart';
 import '../../solar_designer/presentation/roof_studies_view.dart';
 import '../../solar_designer/domain/models/roof_study_model.dart';
+import '../../monitoring/data/repositories/monitoring_repository.dart';
+import '../../monitoring/presentation/monitoring_view.dart';
+import '../../monitoring/presentation/widgets/plant_alerts_dialog.dart';
 import '../../onboarding/presentation/onboarding_page.dart';
 import '../../subscription/data/services/subscription_service.dart';
 import '../../subscription/presentation/widgets/subscription_plans_dialog.dart';
@@ -76,6 +79,10 @@ class _DashboardPageState extends State<DashboardPage> {
   Timer? _trialExpiryTimer;
   UserModel? _currentUser;
   bool _profitAlertChecked = false;
+  // Alertas de usina: número no menu + popup ao abrir o sistema (1x por sessão).
+  StreamSubscription? _plantAlertsSub;
+  int _plantAlertCount = 0;
+  bool _plantAlertPopupShown = false;
   bool _solarCreditAlertChecked = false;
   bool _solarCreditStartupGateDone = false;
   List<SolarCreditBillModel> _startupSolarAlertBills = [];
@@ -237,6 +244,9 @@ class _DashboardPageState extends State<DashboardPage> {
           if (!_needsOnboarding && !_isCheckingOnboarding) {
             _checkFirstLoginOnboarding();
           }
+          if (_plantAlertsSub == null && user.isAdmin) {
+            _listenPlantAlerts(user);
+          }
           if (!_profitAlertChecked) {
             _profitAlertChecked = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -318,6 +328,31 @@ class _DashboardPageState extends State<DashboardPage> {
     });
   }
 
+  void _listenPlantAlerts(UserModel user) {
+    final repo = MonitoringRepository();
+    _plantAlertsSub = repo.alertsStream(user.effectiveCompanyId).listen((alerts) {
+      final n = alerts.where((a) => a.needsAttention).length;
+      if (!mounted) return;
+      if (n != _plantAlertCount) setState(() => _plantAlertCount = n);
+      if (n > 0 && !_plantAlertPopupShown) {
+        _plantAlertPopupShown = true;
+        // Espera o popup de Créditos Solar (se houver) e o primeiro frame.
+        Future.delayed(const Duration(seconds: 2), () {
+          if (!mounted || _activeItem == AppSidebarItem.monitoring) return;
+          PlantAlertsDialog.show(
+            context,
+            repository: repo,
+            companyId: user.effectiveCompanyId,
+            userName: user.name.isEmpty ? 'Admin' : user.name,
+            onOpenMonitoring: () {
+              if (mounted) setState(() => _activeItem = AppSidebarItem.monitoring);
+            },
+          );
+        });
+      }
+    }, onError: (_) {});
+  }
+
   Future<void> _checkStartupSolarAlerts(UserModel user) async {
     if (!SolarCreditDueAlertDialog.isUserEligibleForAlerts(user)) {
       if (mounted) {
@@ -347,6 +382,7 @@ class _DashboardPageState extends State<DashboardPage> {
 
   @override
   void dispose() {
+    _plantAlertsSub?.cancel();
     _userSub?.cancel();
     _subscriptionSub?.cancel();
     _trialExpiryTimer?.cancel();
@@ -1027,6 +1063,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     productsIcon: productsIcon,
                     currentUser: _currentUser,
                     subscriptionInfo: _subscriptionInfo,
+                    monitoringAlertCount: _plantAlertCount,
                     headerAction: showNativeTrialRibbon
                         ? _buildNativeDrawerSubscribeButton(drawerCtx)
                         : null,
@@ -1431,6 +1468,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   productsIcon: productsIcon,
                   currentUser: _currentUser,
                   subscriptionInfo: _subscriptionInfo,
+                  monitoringAlertCount: _plantAlertCount,
                   onItemSelected: _handleSidebarItemSelected,
                 ),
                 Expanded(
@@ -2268,6 +2306,8 @@ class _DashboardPageState extends State<DashboardPage> {
         return SolarCreditsView(currentUser: _currentUser);
       case AppSidebarItem.finance:
         return FinanceView(currentUser: _currentUser);
+      case AppSidebarItem.monitoring:
+        return MonitoringView(currentUser: _currentUser);
       case AppSidebarItem.masterAiQuotas:
         if (!UserModel.isMasterEmail(_currentUser?.email)) {
           return const Center(
