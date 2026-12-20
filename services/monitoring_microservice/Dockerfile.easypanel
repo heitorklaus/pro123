@@ -1434,6 +1434,14 @@ class AlertService {
   static int get checkHour => int.tryParse(env('MONITORING_ALERT_HOUR', '10')) ?? 10;
   static int get tzOffset => int.tryParse(env('MONITORING_TZ_OFFSET', '-3')) ?? -3;
 
+  /// Janela solar diurna para alertas de "Sem comunicação" (padrão 08h às 17h).
+  /// À noite/madrugada, inversores e microinversores desligam por falta de sol.
+  static int get offlineStartHour => int.tryParse(env('MONITORING_OFFLINE_START_HOUR', '8')) ?? 8;
+  static int get offlineEndHour => int.tryParse(env('MONITORING_OFFLINE_END_HOUR', '17')) ?? 17;
+
+  static bool isDaylightWindow(DateTime local) =>
+      local.hour >= offlineStartHour && local.hour < offlineEndHour;
+
   static DateTime localNow() => DateTime.now().toUtc().add(Duration(hours: tzOffset));
 
   static const _titles = {
@@ -1469,7 +1477,7 @@ class AlertService {
   static Future<void> afterSync() async {
     final now = localNow();
     final today = ymd(now);
-    if (now.hour >= checkHour && _lastDailyRun != today) {
+    if (now.hour >= checkHour && now.hour < offlineEndHour && _lastDailyRun != today) {
       final done = await FirestoreAdmin.get('monitoring_alert_runs/$today');
       if (done == null) {
         await runCheck(daily: true);
@@ -1543,11 +1551,15 @@ class AlertService {
           'clientName': d['clientName'],
         };
         if (status == 'offline') {
-          found[alertId(p.id, 'offline')] = {
-            ...base,
-            'type': 'offline',
-            'detail': 'O portal ${_brandLabel(brand)} não recebe dados dessa usina (Wi-Fi ou datalogger).',
-          };
+          final offlineId = alertId(p.id, 'offline');
+          final wasOfflineOpen = existing[offlineId]?['status'] == 'open';
+          if (isDaylightWindow(local) || wasOfflineOpen) {
+            found[offlineId] = {
+              ...base,
+              'type': 'offline',
+              'detail': 'O portal ${_brandLabel(brand)} não recebe dados dessa usina (Wi-Fi ou datalogger).',
+            };
+          }
           continue;
         }
         if (status == 'alarm') {
