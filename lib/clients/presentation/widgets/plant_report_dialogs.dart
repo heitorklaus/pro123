@@ -334,8 +334,57 @@ class _ClientPlantReportDialogState extends State<ClientPlantReportDialog> {
   Future<void> _setFrequency(String v) =>
       _ref.set({'plantReport': {'frequency': v, 'nextDueDay': null, 'anchorDay': null}}, SetOptions(merge: true));
 
-  Future<void> _setOverride(String? v) =>
-      _ref.set({'plantReport': {'senderOverride': v}}, SetOptions(merge: true));
+  String get _cid => widget.user.effectiveCompanyId;
+
+  Future<void> _setOverride(String? v) async {
+    await _ref.set({'plantReport': {'senderOverride': v}}, SetOptions(merge: true));
+    if (!mounted || (v != 'company' && v != 'admin')) return;
+    // Escolheu um número que precisa estar conectado: se não estiver, já abre o QR Code.
+    final doc = v == 'company'
+        ? await FirebaseFirestore.instance.collection('companies').doc(_cid).get()
+        : await FirebaseFirestore.instance.collection('users').doc(widget.user.uid).get();
+    if (!mounted) return;
+    if (doc.data()?['whatsappStatus'] != 'open') _connect(v!);
+  }
+
+  void _connect(String sender) {
+    if (sender == 'company') {
+      CompanyWhatsappConnectDialog.show(context, companyId: _cid);
+    } else {
+      CompanyWhatsappConnectDialog.show(
+        context,
+        companyId: _cid,
+        userId: widget.user.uid,
+        title: 'Meu WhatsApp (relatório das usinas)',
+        subtitle: 'O seu número envia o relatório dos seus clientes',
+        connectedText:
+            'Seu WhatsApp está conectado. O bot só envia os relatórios e só reage às palavras SEMANAL, MENSAL, RELATÓRIO e PARAR: suas outras conversas não são respondidas.',
+        disconnectedText:
+            'Escaneie o QR Code com o seu WhatsApp (Aparelhos conectados › Conectar aparelho). O bot só envia os relatórios e só reage às palavras SEMANAL, MENSAL, RELATÓRIO e PARAR.',
+      );
+    }
+  }
+
+  Widget _senderStatus(String sender) {
+    final ref = sender == 'company'
+        ? FirebaseFirestore.instance.collection('companies').doc(_cid)
+        : FirebaseFirestore.instance.collection('users').doc(widget.user.uid);
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: ref.snapshots(),
+      builder: (context, snap) {
+        final st = snap.data?.data()?['whatsappStatus'] as String?;
+        return Row(children: [
+          _waChip(st),
+          const SizedBox(width: 6),
+          TextButton.icon(
+            onPressed: () => _connect(sender),
+            icon: const Icon(Icons.qr_code_2_rounded, size: 16),
+            label: Text(st == 'open' ? 'Ver conexão' : 'Escanear QR Code'),
+          ),
+        ]);
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -462,6 +511,8 @@ class _ClientPlantReportDialogState extends State<ClientPlantReportDialog> {
                     ],
                     onChanged: _setOverride,
                   ),
+                  if (pr['senderOverride'] == 'company' || pr['senderOverride'] == 'admin')
+                    _senderStatus(pr['senderOverride'] as String),
                   const SizedBox(height: 14),
                 ],
                 Wrap(spacing: 8, runSpacing: 8, children: [
