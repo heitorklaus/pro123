@@ -552,6 +552,20 @@ Arquitetura completa em 3 pilares para que o Administrador da Empresa tenha cont
 - **WhatsApp e push (mavis-bot):** `startPlantAlertsDispatcher` escuta `notifyPending`, monta a mensagem (`buildPlantAlertMessage`) e envia ao admin (`plantAlertRecipients`) + push. O admin responde CIENTE no WhatsApp (`handlePlantAlertAck`) e o alerta fica reconhecido.
 - **E-mail:** ainda não existe (precisa de provedor tipo Resend/Brevo + domínio).
 
+### 13.1b. Avisos da usina no WhatsApp do ADMIN (🔔 por usina)
+- **Para quem:** só os admins da conta (`plantAlertRecipients`: role admin/superAdmin/master da empresa). O cliente NUNCA recebe aviso de problema (ele só recebe o relatório semanal/mensal da seção 13.2).
+- **Onde fica no app:** Monitoramento › coluna WHATSAPP: 🔔/🔕 liga e desliga na hora; ⚙ (`PlantNotifyDialog`, `lib/monitoring/presentation/widgets/plant_notify_dialog.dart`) configura e tem o botão TESTAR NO MEU WHATSAPP. Filtro "Avisando no WhatsApp".
+- **Campo:** `monitoring_plants/{id}.adminNotify` = `{ enabled, intervalHours (2|4|6|24 = 1x por dia), startHour, endHour, dailySummary, summaryHour, setByAdmin, legacy, lastCheckKey, lastProblem, lastSummaryDay }`. Sem o campo = desligado. Model: `PlantAdminNotify` em `monitoring_models.dart`; gravação: `MonitoringRepository.setAdminNotify` (as regras liberam só `adminNotify` além do vínculo do cliente).
+- **Verificação:** o bot (`runAdminNotifyScheduler`, a cada 10 min) confere as usinas ligadas nos horários configurados (ex.: 6h, 10h, 14h, 18h), no fuso do estado do cliente/empresa. Problema = alarme do inversor; offline entre 8h e 17h (à noite é normal); online sem geração entre 10h e 17h; dados sem atualizar há mais de 3 h. Continua com problema → avisa de novo a cada verificação. Voltou → manda "voltou ao normal".
+- **Resumo diário (opcional):** no horário escolhido (padrão 18h): geração do dia, comparação com ontem, mês, status, clima de hoje e de amanhã.
+- **TESTAR:** o app grava em `plant_notify_requests` (`action: 'test'`); o bot manda o resumo + o resultado da verificação para o WhatsApp de quem pediu (pelo número do agente) e marca `status` done/error.
+- **Padrão quando o cliente aceita o relatório (SEMANAL/MENSAL):** as usinas dele entram ligadas para o admin com verificação de 4 em 4 h, das 6h às 18h, sem resumo (`enableAdminNotifyForClient`). Não muda usina que o admin já configurou.
+- **Configuração inicial (uma vez, `system_config/admin_notify_migration`):** na conta do superAdmin (heitorklaus@hotmail.com) tudo desligado, menos a usina **mansoklaus** (Solis): ligada 4/4 h das 6h às 18h + resumo às 18h. Nas outras contas, as usinas antigas ficaram com `legacy` = 1 verificação por dia às 10h (igual ao aviso antigo). Usinas novas entram desligadas.
+- **Alerta antigo (13.1):** o sino/popup/contador continuam mostrando todas as usinas. O WhatsApp de `dispatchPlantAlerts` agora só avisa conta do portal com erro (`account_error`); usina parada/offline/alarme vai pelo 🔔 de cada usina.
+
+### 13.1c. Solis
+- A Solis aceita a assinatura com `Content-Type: application/json;charset=UTF-8` ou `application/json`, conforme a conta: o adapter tenta uma e, se receber 401/403, a outra (corpo enviado em bytes para o pacote http não mexer no cabeçalho). No erro mostra o motivo devolvido pela Solis. O campo "API URL" da Solis não precisa ser informado (`https://www.soliscloud.com:13333`, ou `SOLIS_BASE_URL`).
+
 ### 13.2. Relatório da usina para o cliente (Clientes → WhatsApp) — SEMANAL ou MENSAL
 - **Onde fica no app:** em Clientes, botão **RELATÓRIO DA USINA** (configuração da empresa, `PlantReportSettingsDialog`) e ícone ☀ em cada cliente (`ClientPlantReportDialog`). Arquivos: `lib/clients/presentation/widgets/plant_report_dialogs.dart` e `lib/clients/presentation/clients_view.dart`.
 - **Pré-requisito:** o cliente precisa ter usina vinculada no Monitoramento (`monitoring_plants.clientId`) e telefone cadastrado.
