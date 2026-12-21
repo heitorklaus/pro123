@@ -25,7 +25,7 @@ const _red = Color(0xFFEF4444);
 const senderLabels = {
   'seller': 'Vendedor que fechou a venda',
   'admin': 'Meu número (admin da conta)',
-  'company': 'Número da empresa (escanear um novo)',
+  'company': 'Número da empresa',
 };
 
 TextStyle _t(double size, {Color color = Colors.white, FontWeight weight = FontWeight.w500}) =>
