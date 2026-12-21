@@ -8,9 +8,12 @@ import 'package:google_fonts/google_fonts.dart';
 ///
 /// Com [userId], conecta o WhatsApp pessoal do usuário (ex.: vendedor que envia o
 /// relatório diário das usinas). O estado fica em users/{uid} em vez de companies/{id}.
+/// Com [reportNumber], conecta o número exclusivo dos relatórios das usinas
+/// (estado em report_whatsapp/{companyId}).
 class CompanyWhatsappConnectDialog extends StatefulWidget {
   final String companyId;
   final String? userId;
+  final bool reportNumber;
   final String? title;
   final String? subtitle;
   final String? connectedText;
@@ -20,6 +23,7 @@ class CompanyWhatsappConnectDialog extends StatefulWidget {
     super.key,
     required this.companyId,
     this.userId,
+    this.reportNumber = false,
     this.title,
     this.subtitle,
     this.connectedText,
@@ -30,6 +34,7 @@ class CompanyWhatsappConnectDialog extends StatefulWidget {
     BuildContext context, {
     required String companyId,
     String? userId,
+    bool reportNumber = false,
     String? title,
     String? subtitle,
     String? connectedText,
@@ -40,6 +45,7 @@ class CompanyWhatsappConnectDialog extends StatefulWidget {
       builder: (_) => CompanyWhatsappConnectDialog(
         companyId: companyId,
         userId: userId,
+        reportNumber: reportNumber,
         title: title,
         subtitle: subtitle,
         connectedText: connectedText,
@@ -62,10 +68,13 @@ class _CompanyWhatsappConnectDialogState
     try {
       await FirebaseFirestore.instance
           .collection('whatsapp_connect_queue')
-          .doc(widget.userId != null ? 'user_${widget.userId}' : widget.companyId)
+          .doc(widget.userId != null
+              ? 'user_${widget.userId}'
+              : (widget.reportNumber ? 'report_${widget.companyId}' : widget.companyId))
           .set({
         'companyId': widget.companyId,
         if (widget.userId != null) 'userId': widget.userId,
+        if (widget.userId == null && widget.reportNumber) 'kind': 'report',
         'action': action,
         'status': 'pending',
         'updatedAt': FieldValue.serverTimestamp(),
@@ -146,7 +155,9 @@ class _CompanyWhatsappConnectDialogState
         width: 430,
         child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance
-              .collection(widget.userId != null ? 'users' : 'companies')
+              .collection(widget.userId != null
+                  ? 'users'
+                  : (widget.reportNumber ? 'report_whatsapp' : 'companies'))
               .doc(widget.userId ?? widget.companyId)
               .snapshots(),
           builder: (context, snapshot) {

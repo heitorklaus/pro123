@@ -26,7 +26,25 @@ const senderLabels = {
   'seller': 'Vendedor que fechou a venda',
   'admin': 'Meu número (admin da conta)',
   'company': 'Número da empresa',
+  'report': 'Número novo só para os relatórios',
 };
+
+const _reportNumberTitle = 'Número dos relatórios das usinas';
+const _reportNumberSubtitle = 'Um número só para enviar os relatórios aos clientes';
+const _reportNumberConnected =
+    'Número dos relatórios conectado. O bot só envia os relatórios e só reage às palavras SEMANAL, MENSAL, RELATÓRIO e PARAR: outras conversas não são respondidas.';
+const _reportNumberDisconnected =
+    'Use um chip/número novo, só para os relatórios. Escaneie o QR Code com o WhatsApp desse número (Aparelhos conectados › Conectar aparelho).';
+
+void showReportNumberConnect(BuildContext context, String companyId) => CompanyWhatsappConnectDialog.show(
+      context,
+      companyId: companyId,
+      reportNumber: true,
+      title: _reportNumberTitle,
+      subtitle: _reportNumberSubtitle,
+      connectedText: _reportNumberConnected,
+      disconnectedText: _reportNumberDisconnected,
+    );
 
 TextStyle _t(double size, {Color color = Colors.white, FontWeight weight = FontWeight.w500}) =>
     GoogleFonts.inter(fontSize: size, color: color, fontWeight: weight);
@@ -208,7 +226,17 @@ class _PlantReportSettingsDialogState extends State<PlantReportSettingsDialog> {
                                   _waChip(data['whatsappStatus'] as String?),
                                   TextButton(onPressed: _connectCompany, child: const Text('Conectar número da empresa')),
                                 ])
-                              : null,
+                              : e.key == 'report'
+                                  ? StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                                      stream: FirebaseFirestore.instance.collection('report_whatsapp').doc(_cid).snapshots(),
+                                      builder: (context, rs) => Row(children: [
+                                        _waChip(rs.data?.data()?['whatsappStatus'] as String?),
+                                        TextButton(
+                                            onPressed: () => showReportNumberConnect(context, _cid),
+                                            child: const Text('Escanear QR Code do número novo')),
+                                      ]),
+                                    )
+                                  : null,
                           onChanged: (v) => _save({'sender': v}),
                         ),
                     ])),
@@ -338,17 +366,24 @@ class _ClientPlantReportDialogState extends State<ClientPlantReportDialog> {
 
   Future<void> _setOverride(String? v) async {
     await _ref.set({'plantReport': {'senderOverride': v}}, SetOptions(merge: true));
-    if (!mounted || (v != 'company' && v != 'admin')) return;
+    if (!mounted || (v != 'company' && v != 'admin' && v != 'report')) return;
     // Escolheu um número que precisa estar conectado: se não estiver, já abre o QR Code.
-    final doc = v == 'company'
-        ? await FirebaseFirestore.instance.collection('companies').doc(_cid).get()
-        : await FirebaseFirestore.instance.collection('users').doc(widget.user.uid).get();
+    final doc = await _senderRef(v!).get();
     if (!mounted) return;
-    if (doc.data()?['whatsappStatus'] != 'open') _connect(v!);
+    if (doc.data()?['whatsappStatus'] != 'open') _connect(v);
+  }
+
+  DocumentReference<Map<String, dynamic>> _senderRef(String sender) {
+    final fs = FirebaseFirestore.instance;
+    if (sender == 'company') return fs.collection('companies').doc(_cid);
+    if (sender == 'report') return fs.collection('report_whatsapp').doc(_cid);
+    return fs.collection('users').doc(widget.user.uid);
   }
 
   void _connect(String sender) {
-    if (sender == 'company') {
+    if (sender == 'report') {
+      showReportNumberConnect(context, _cid);
+    } else if (sender == 'company') {
       CompanyWhatsappConnectDialog.show(context, companyId: _cid);
     } else {
       CompanyWhatsappConnectDialog.show(
@@ -366,9 +401,7 @@ class _ClientPlantReportDialogState extends State<ClientPlantReportDialog> {
   }
 
   Widget _senderStatus(String sender) {
-    final ref = sender == 'company'
-        ? FirebaseFirestore.instance.collection('companies').doc(_cid)
-        : FirebaseFirestore.instance.collection('users').doc(widget.user.uid);
+    final ref = _senderRef(sender);
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: ref.snapshots(),
       builder: (context, snap) {
@@ -511,7 +544,7 @@ class _ClientPlantReportDialogState extends State<ClientPlantReportDialog> {
                     ],
                     onChanged: _setOverride,
                   ),
-                  if (pr['senderOverride'] == 'company' || pr['senderOverride'] == 'admin')
+                  if (['company', 'admin', 'report'].contains(pr['senderOverride']))
                     _senderStatus(pr['senderOverride'] as String),
                   const SizedBox(height: 14),
                 ],
