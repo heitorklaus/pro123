@@ -193,6 +193,7 @@ class MonitoringPlant {
   final DateTime? syncedAt;
   final String? clientId;
   final String? clientName;
+  final PlantAdminNotify notify;
 
   MonitoringPlant({
     required this.id,
@@ -211,6 +212,7 @@ class MonitoringPlant {
     this.syncedAt,
     this.clientId,
     this.clientName,
+    this.notify = const PlantAdminNotify(),
   });
 
   InverterBrand? get brand => InverterBrandInfo.fromId(brandId);
@@ -240,7 +242,55 @@ class MonitoringPlant {
         syncedAt: _t(m['syncedAt']),
         clientId: m['clientId'] as String?,
         clientName: m['clientName'] as String?,
+        notify: PlantAdminNotify.fromMap(m['adminNotify']),
       );
+}
+
+/// Avisos da usina no WhatsApp do ADMIN (nunca do cliente). Sem configuração = desligado.
+class PlantAdminNotify {
+  final bool enabled;
+  final int intervalHours; // 2, 4, 6 ou 24 (1x por dia)
+  final int startHour;
+  final int endHour;
+  final bool dailySummary;
+  final int summaryHour;
+  final String? lastProblem;
+
+  const PlantAdminNotify({
+    this.enabled = false,
+    this.intervalHours = 4,
+    this.startHour = 6,
+    this.endHour = 18,
+    this.dailySummary = false,
+    this.summaryHour = 18,
+    this.lastProblem,
+  });
+
+  factory PlantAdminNotify.fromMap(dynamic raw) {
+    if (raw is! Map) return const PlantAdminNotify();
+    int i(dynamic v, int d) => v is num ? v.toInt() : int.tryParse('$v') ?? d;
+    return PlantAdminNotify(
+      enabled: raw['enabled'] == true,
+      intervalHours: i(raw['intervalHours'], 4),
+      startHour: i(raw['startHour'], 6),
+      endHour: i(raw['endHour'], 18),
+      dailySummary: raw['dailySummary'] == true,
+      summaryHour: i(raw['summaryHour'], 18),
+      lastProblem: raw['lastProblem'] as String?,
+    );
+  }
+
+  List<int> get checkHours {
+    if (intervalHours >= 24) return [startHour];
+    return [for (var h = startHour; h <= endHour; h += intervalHours) h];
+  }
+
+  /// Ex.: "6h, 10h, 14h e 18h".
+  String get checkHoursLabel {
+    final hs = checkHours.map((h) => '${h}h').toList();
+    if (hs.length <= 1) return hs.join();
+    return '${hs.sublist(0, hs.length - 1).join(', ')} e ${hs.last}';
+  }
 }
 
 class DailyGeneration {

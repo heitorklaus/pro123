@@ -10,6 +10,7 @@ import 'widgets/inverter_accounts_dialog.dart';
 import 'widgets/monitoring_ui.dart';
 import 'widgets/plant_alerts_dialog.dart';
 import 'widgets/plant_detail_dialog.dart';
+import 'widgets/plant_notify_dialog.dart';
 
 /// ☀️ Monitoramento de Inversores — miolo do SPA (Dashboard).
 /// Cada ADMIN conecta as contas dos portais (Growatt, GoodWe, Huawei, Deye...)
@@ -22,7 +23,7 @@ class MonitoringView extends StatefulWidget {
   State<MonitoringView> createState() => _MonitoringViewState();
 }
 
-enum _Filter { all, online, problem, unlinked }
+enum _Filter { all, online, problem, unlinked, notifying }
 
 class _MonitoringViewState extends State<MonitoringView> {
   final _repo = MonitoringRepository();
@@ -70,6 +71,9 @@ class _MonitoringViewState extends State<MonitoringView> {
           break;
         case _Filter.unlinked:
           if (pl.isLinked) return false;
+          break;
+        case _Filter.notifying:
+          if (!pl.notify.enabled) return false;
           break;
         case _Filter.all:
           break;
@@ -278,6 +282,13 @@ class _MonitoringViewState extends State<MonitoringView> {
       chip('Online', _Filter.online),
       chip('Com problema', _Filter.problem),
       chip('Sem cliente', _Filter.unlinked),
+      ChoiceChip(
+        avatar: Icon(Icons.notifications_active_rounded,
+            size: 16, color: _filter == _Filter.notifying ? null : AppColors.accent),
+        label: Text('Avisando no WhatsApp (${all.where((e) => e.notify.enabled).length})'),
+        selected: _filter == _Filter.notifying,
+        onSelected: (_) => setState(() => _filter = _Filter.notifying),
+      ),
       if (brands.length > 1)
         DropdownButton<InverterBrand?>(
           value: _brand,
@@ -293,6 +304,71 @@ class _MonitoringViewState extends State<MonitoringView> {
   }
 
   void _open(MonitoringPlant pl) => PlantDetailDialog.show(context, pl, _repo, _companyId);
+
+  /// Liga/desliga rápido o aviso no WhatsApp do admin (mantém os horários escolhidos).
+  Future<void> _toggleNotify(MonitoringPlant pl) async {
+    final n = pl.notify;
+    final on = !n.enabled;
+    try {
+      await _repo.setAdminNotify(pl.id, {
+        'enabled': on,
+        'intervalHours': n.intervalHours,
+        'startHour': n.startHour,
+        'endHour': n.endHour,
+        'dailySummary': n.dailySummary,
+        'summaryHour': n.summaryHour,
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 2),
+        content: Text(on
+            ? '🔔 ${pl.name}: avisos ligados (${n.checkHoursLabel})'
+            : '🔕 ${pl.name}: avisos desligados'),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Erro: $e'), backgroundColor: AppColors.error));
+    }
+  }
+
+  void _openNotify(MonitoringPlant pl) => PlantNotifyDialog.show(
+        context,
+        plant: pl,
+        repository: _repo,
+        companyId: _companyId,
+        userId: widget.currentUser?.uid ?? '',
+      );
+
+  Widget _notifyButtons(MonitoringPlant pl) {
+    final n = pl.notify;
+    final tip = !n.enabled
+        ? 'Avisos no WhatsApp desligados (clique para ligar)'
+        : 'Avisando no WhatsApp: ${n.checkHoursLabel}${n.dailySummary ? ' + resumo às ${n.summaryHour}h' : ''}'
+            '${n.lastProblem != null ? '\nÚltimo problema: ${n.lastProblem}' : ''}';
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Tooltip(
+        message: tip,
+        child: IconButton(
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _toggleNotify(pl),
+          icon: Icon(
+            n.enabled ? Icons.notifications_active_rounded : Icons.notifications_off_outlined,
+            color: n.enabled ? AppColors.accent : MonPalette(context).muted,
+            size: 20,
+          ),
+        ),
+      ),
+      Tooltip(
+        message: 'Configurar avisos e testar',
+        child: IconButton(
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _openNotify(pl),
+          icon: Icon(Icons.tune_rounded, color: MonPalette(context).muted, size: 18),
+        ),
+      ),
+    ]);
+  }
 
   Widget _table(MonPalette p, List<MonitoringPlant> plants) {
     TextStyle head = AppTheme.font(fontSize: 11, fontWeight: FontWeight.w700, color: p.muted, letterSpacing: 0.5);
@@ -317,6 +393,7 @@ class _MonitoringViewState extends State<MonitoringView> {
             Expanded(child: Text('HOJE', style: head, textAlign: TextAlign.right)),
             Expanded(child: Text('MÊS', style: head, textAlign: TextAlign.right)),
             Expanded(child: Text('ATUALIZADO', style: head, textAlign: TextAlign.right)),
+            SizedBox(width: 92, child: Text('WHATSAPP', style: head, textAlign: TextAlign.center)),
           ]),
         ),
         Divider(height: 1, color: p.border),
@@ -365,6 +442,7 @@ class _MonitoringViewState extends State<MonitoringView> {
                       child: Text(fmtAgo(pl.syncedAt),
                           textAlign: TextAlign.right, style: AppTheme.font(fontSize: 12, color: p.muted)),
                     ),
+                    SizedBox(width: 92, child: Center(child: _notifyButtons(pl))),
                   ]),
                 ),
               );
@@ -399,6 +477,7 @@ class _MonitoringViewState extends State<MonitoringView> {
                         style: AppTheme.font(fontSize: 14, fontWeight: FontWeight.w700, color: p.text)),
                   ),
                   StatusChip(pl.status),
+                  _notifyButtons(pl),
                 ]),
                 const SizedBox(height: 6),
                 Text(pl.isLinked ? pl.clientName! : 'Sem cliente vinculado',

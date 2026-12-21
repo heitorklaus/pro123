@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -81,6 +82,37 @@ class MonitoringRepository {
       });
     }
     await batch.commit();
+  }
+
+  /// Configuração dos avisos da usina no WhatsApp do admin.
+  Future<void> setAdminNotify(String plantId, Map<String, dynamic> values) =>
+      _db.collection('monitoring_plants').doc(plantId).set({
+        'adminNotify': {...values, 'setByAdmin': true, 'legacy': false},
+      }, SetOptions(merge: true));
+
+  /// Pede ao bot um teste (resumo + verificação agora) no WhatsApp de quem pediu.
+  Future<Map<String, dynamic>?> requestNotifyTest({
+    required String plantId,
+    required String companyId,
+    required String requestedBy,
+  }) async {
+    final ref = await _db.collection('plant_notify_requests').add({
+      'plantId': plantId,
+      'companyId': companyId,
+      'requestedBy': requestedBy,
+      'action': 'test',
+      'status': 'pending',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    try {
+      final snap = await ref
+          .snapshots()
+          .firstWhere((s) => ['done', 'error'].contains(s.data()?['status']))
+          .timeout(const Duration(seconds: 60));
+      return snap.data();
+    } on TimeoutException {
+      return null;
+    }
   }
 
   Future<void> linkClient(String plantId, {String? clientId, String? clientName}) =>

@@ -95,9 +95,10 @@ service cloud.firestore {
     }
     match /monitoring_plants/{plantId} {
       allow read: if inMyCompany(resource.data.companyId);
-      // O admin só pode vincular/desvincular o cliente; o resto vem do backend.
+      // O admin só pode vincular/desvincular o cliente e configurar os avisos no
+      // WhatsApp (adminNotify); o resto vem do backend.
       allow update: if isCompanyAdmin() && inMyCompany(resource.data.companyId) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clientId', 'clientName', 'linkedAt']);
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clientId', 'clientName', 'linkedAt', 'adminNotify']);
       allow create, delete: if false;
       match /daily/{day} {
         // Pela usina-mãe: assim a consulta do gráfico (orderBy/limit) é aceita.
