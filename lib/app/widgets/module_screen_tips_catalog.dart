@@ -184,6 +184,28 @@ class ModuleScreenTipsCatalog {
           ),
         ];
 
+      case AppSidebarItem.invoices:
+        return const [
+          TourStep(
+            title: 'Notas fiscais de serviço 🧾',
+            description:
+                'Em Configurações, preencha os dados fiscais e envie o certificado A1. Comece no ambiente de TESTE e depois ligue Produção.',
+            icon: Icons.receipt_long_rounded,
+            iconColor: Color(0xFF6366F1),
+            badgeText: 'DICA 1 DE 2 • CONFIGURAR',
+            badgeColor: Color(0xFF6366F1),
+          ),
+          TourStep(
+            title: 'Emita, baixe e cancele 📄',
+            description:
+                'Clique em EMITIR NOTA, escolha o cliente e o valor. Depois baixe o PDF e o XML ou cancele pela lista. Dúvidas? Aba Ajuda.',
+            icon: Icons.picture_as_pdf_rounded,
+            iconColor: Color(0xFF10B981),
+            badgeText: 'DICA 2 DE 2 • EMITIR',
+            badgeColor: Color(0xFF10B981),
+          ),
+        ];
+
       case AppSidebarItem.monitoring:
         return const [
           TourStep(
