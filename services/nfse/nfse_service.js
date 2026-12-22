@@ -419,6 +419,7 @@ function startNfseService({ admin, getDb }) {
     const tUf = p.tomadorUf || cl.state;
 
     const tpAmb = f.environment === 'producao' ? 1 : 2;
+    const cert = await loadCert(req.companyId); // antes de gastar um número de DPS
     const cfg = await sysConfig();
     const serie = String(digits(f.serie) || '1').replace(/^0+(?=\d)/, '');
     const nDPS = await nextNumber(req.companyId, tpAmb, serie);
@@ -459,7 +460,6 @@ function startNfseService({ admin, getDb }) {
     };
     await invRef.set({ ...base, status: 'processing' }, { merge: true });
 
-    const cert = await loadCert(req.companyId);
     const xml = signXml({ ...dps, keyPem: cert.keyPem, certPem: cert.certPem, alg: cfg.signAlg });
     let res;
     try {
@@ -479,7 +479,9 @@ function startNfseService({ admin, getDb }) {
       }, { merge: true });
       return `Nota ${numero ? 'nº ' + numero + ' ' : ''}emitida${tpAmb === 2 ? ' (AMBIENTE DE TESTE, sem valor fiscal)' : ''}.`;
     }
-    const text = errorText(msgs, `O Governo respondeu ${res.status}.`);
+    const text = errorText(msgs, res.status === 403 || res.status === 401
+      ? 'O Governo recusou o certificado (precisa ser um A1 ICP-Brasil válido, do CNPJ da empresa).'
+      : `O Governo respondeu ${res.status}.`);
     await invRef.set({ status: 'rejected', error: text, erros: msgs.slice(0, 10), httpStatus: res.status }, { merge: true });
     throw new Error(`Nota recusada: ${text}`);
   }
