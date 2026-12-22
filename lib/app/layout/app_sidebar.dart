@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../theme/app_background.dart';
+import '../theme/app_theme.dart';
 import '../../auth/domain/models/user_model.dart';
 import '../../subscription/data/services/subscription_service.dart';
 import 'sidebar_user_profile_hero.dart';
@@ -65,298 +67,308 @@ class AppSidebar extends StatelessWidget {
     final canManageUsers = currentUser?.canManageUsers ?? false;
     final canManageSettings = currentUser?.canManageSettings ?? false;
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeInOutCubic,
-      width: isCollapsed ? 76 : 250,
-      decoration: const BoxDecoration(
-        color: Color(0xFF0F172A),
-        border: Border(
-          right: BorderSide(color: Color(0xFF1E293B), width: 1),
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        AppBackgroundController.styleNotifier,
+        AppBackgroundController.opacityNotifier,
+        AppTheme.themeModeNotifier,
+      ]),
+      builder: (context, child) => AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeInOutCubic,
+        width: isCollapsed ? 76 : 250,
+        decoration: BoxDecoration(
+          color: AppBackgroundController.sidebarColor(),
+          border: const Border(
+            right: BorderSide(color: Color(0xFF1E293B), width: 1),
+          ),
         ),
-      ),
-      child: Column(
-        children: [
-          // ── CABEÇALHO DO MENU / PERFIL COMPACTO + BOTÃO DE TOGGLE ─────────
-          Container(
-            height: 60,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: const BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: Color(0xFF1E293B), width: 1),
+        child: Column(
+          children: [
+            // ── CABEÇALHO DO MENU / PERFIL COMPACTO + BOTÃO DE TOGGLE ─────────
+            Container(
+              height: 60,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: const BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: Color(0xFF1E293B), width: 1),
+                ),
               ),
-            ),
-            child: Row(
-              mainAxisAlignment: isCollapsed
-                  ? MainAxisAlignment.center
-                  : MainAxisAlignment.spaceBetween,
-              children: [
-                if (!isCollapsed)
-                  Expanded(
-                    child: SidebarUserProfileHero(
-                      currentUser: currentUser,
-                      subscriptionInfo: subscriptionInfo,
-                      sidebarHeaderMode: true,
+              child: Row(
+                mainAxisAlignment: isCollapsed
+                    ? MainAxisAlignment.center
+                    : MainAxisAlignment.spaceBetween,
+                children: [
+                  if (!isCollapsed)
+                    Expanded(
+                      child: SidebarUserProfileHero(
+                        currentUser: currentUser,
+                        subscriptionInfo: subscriptionInfo,
+                        sidebarHeaderMode: true,
+                      ),
                     ),
-                  ),
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: onToggleCollapse,
-                    borderRadius: BorderRadius.circular(8),
-                    hoverColor: const Color(0xFF1E293B),
-                    child: Tooltip(
-                      message: isCollapsed
-                          ? 'Expandir menu lateral'
-                          : 'Recolher menu lateral',
-                      waitDuration: const Duration(milliseconds: 300),
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Icon(
-                          isCollapsed
-                              ? Icons.keyboard_double_arrow_right_rounded
-                              : Icons.keyboard_double_arrow_left_rounded,
-                          color: const Color(0xFF94A3B8),
-                          size: 20,
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: onToggleCollapse,
+                      borderRadius: BorderRadius.circular(8),
+                      hoverColor: const Color(0xFF1E293B),
+                      child: Tooltip(
+                        message: isCollapsed
+                            ? 'Expandir menu lateral'
+                            : 'Recolher menu lateral',
+                        waitDuration: const Duration(milliseconds: 300),
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Icon(
+                            isCollapsed
+                                ? Icons.keyboard_double_arrow_right_rounded
+                                : Icons.keyboard_double_arrow_left_rounded,
+                            color: const Color(0xFF94A3B8),
+                            size: 20,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
 
-          // ── LISTA DE ITENS DO MENU ─────────────────────────────────────────
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
-              children: [
-                if (isCollapsed)
-                  SidebarUserProfileHero(
-                    currentUser: currentUser,
-                    subscriptionInfo: subscriptionInfo,
-                    isCollapsed: true,
+            // ── LISTA DE ITENS DO MENU ─────────────────────────────────────────
+            Expanded(
+              child: ListView(
+                padding:
+                    const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+                children: [
+                  if (isCollapsed)
+                    SidebarUserProfileHero(
+                      currentUser: currentUser,
+                      subscriptionInfo: subscriptionInfo,
+                      isCollapsed: true,
+                    ),
+                  if (headerAction != null && !isCollapsed) ...[
+                    headerAction!,
+                    const SizedBox(height: 12),
+                  ],
+                  _SidebarMenuItem(
+                    icon: Icons.dashboard_outlined,
+                    title: 'Início',
+                    isCollapsed: isCollapsed,
+                    isSelected: activeItem == AppSidebarItem.dashboard,
+                    onTap: () => onItemSelected(AppSidebarItem.dashboard),
                   ),
-                if (headerAction != null && !isCollapsed) ...[
-                  headerAction!,
-                  const SizedBox(height: 12),
-                ],
-                _SidebarMenuItem(
-                  icon: Icons.dashboard_outlined,
-                  title: 'Início',
-                  isCollapsed: isCollapsed,
-                  isSelected: activeItem == AppSidebarItem.dashboard,
-                  onTap: () => onItemSelected(AppSidebarItem.dashboard),
-                ),
-                if (canViewClients) ...[
+                  if (canViewClients) ...[
+                    const SizedBox(height: 6),
+                    _SidebarMenuItem(
+                      icon: Icons.people_alt_rounded,
+                      title: 'Clientes',
+                      isCollapsed: isCollapsed,
+                      isSelected: activeItem == AppSidebarItem.clients,
+                      onTap: () => onItemSelected(AppSidebarItem.clients),
+                    ),
+                  ],
+                  if (canViewProducts) ...[
+                    const SizedBox(height: 6),
+                    _SidebarMenuItem(
+                      icon: productsIcon,
+                      title: productsTitle,
+                      isCollapsed: isCollapsed,
+                      isSelected: activeItem == AppSidebarItem.products,
+                      onTap: () => onItemSelected(AppSidebarItem.products),
+                    ),
+                  ],
+                  if (canViewSuppliers) ...[
+                    const SizedBox(height: 6),
+                    _SidebarMenuItem(
+                      icon: Icons.local_shipping_outlined,
+                      title: 'Fornecedores',
+                      isCollapsed: isCollapsed,
+                      isSelected: activeItem == AppSidebarItem.suppliers,
+                      onTap: () => onItemSelected(AppSidebarItem.suppliers),
+                    ),
+                  ],
+                  if (canViewProposals) ...[
+                    const SizedBox(height: 6),
+                    _SidebarMenuItem(
+                      icon: Icons.description_outlined,
+                      title: 'Propostas',
+                      isCollapsed: isCollapsed,
+                      isSelected: activeItem == AppSidebarItem.proposals,
+                      onTap: () => onItemSelected(AppSidebarItem.proposals),
+                    ),
+                  ],
                   const SizedBox(height: 6),
                   _SidebarMenuItem(
-                    icon: Icons.people_alt_rounded,
-                    title: 'Clientes',
+                    icon: Icons.engineering_rounded,
+                    title: 'Visitas Técnicas',
                     isCollapsed: isCollapsed,
-                    isSelected: activeItem == AppSidebarItem.clients,
-                    onTap: () => onItemSelected(AppSidebarItem.clients),
+                    isSelected: activeItem == AppSidebarItem.technicalVisits,
+                    onTap: () => onItemSelected(AppSidebarItem.technicalVisits),
                   ),
-                ],
-                if (canViewProducts) ...[
+                  if (canViewContracts) ...[
+                    const SizedBox(height: 6),
+                    _SidebarMenuItem(
+                      icon: Icons.history_edu_rounded,
+                      title: 'Contratos',
+                      isCollapsed: isCollapsed,
+                      isSelected: activeItem == AppSidebarItem.contracts,
+                      onTap: () => onItemSelected(AppSidebarItem.contracts),
+                    ),
+                  ],
                   const SizedBox(height: 6),
                   _SidebarMenuItem(
-                    icon: productsIcon,
-                    title: productsTitle,
+                    icon: Icons.account_balance_wallet_outlined,
+                    title: 'Financeiro',
                     isCollapsed: isCollapsed,
-                    isSelected: activeItem == AppSidebarItem.products,
-                    onTap: () => onItemSelected(AppSidebarItem.products),
+                    isSelected: activeItem == AppSidebarItem.finance,
+                    onTap: () => onItemSelected(AppSidebarItem.finance),
                   ),
+                  if (currentUser?.isAdmin == true) ...[
+                    const SizedBox(height: 6),
+                    _SidebarMenuItem(
+                      icon: Icons.receipt_long_rounded,
+                      title: 'Notas Fiscais',
+                      isCollapsed: isCollapsed,
+                      isSelected: activeItem == AppSidebarItem.invoices,
+                      onTap: () => onItemSelected(AppSidebarItem.invoices),
+                    ),
+                  ],
+                  if (currentUser?.isAdmin == true) ...[
+                    const SizedBox(height: 6),
+                    _SidebarMenuItem(
+                      icon: Icons.solar_power_rounded,
+                      title: 'Monitoramento',
+                      badgeCount: monitoringAlertCount,
+                      isCollapsed: isCollapsed,
+                      isSelected: activeItem == AppSidebarItem.monitoring,
+                      onTap: () => onItemSelected(AppSidebarItem.monitoring),
+                    ),
+                  ],
+                  if (canViewSolarCredits) ...[
+                    const SizedBox(height: 6),
+                    _SidebarMenuItem(
+                      icon: Icons.energy_savings_leaf_rounded,
+                      title: 'Créditos Solar (GD)',
+                      isCollapsed: isCollapsed,
+                      isSelected: activeItem == AppSidebarItem.solarCredits,
+                      onTap: () => onItemSelected(AppSidebarItem.solarCredits),
+                    ),
+                  ],
+                  if (canViewSolarCredits) ...[
+                    const SizedBox(height: 6),
+                    _SidebarMenuItem(
+                      icon: Icons.auto_graph_rounded,
+                      title: 'Cotas & Custos IA',
+                      isCollapsed: isCollapsed,
+                      isSelected: activeItem == AppSidebarItem.masterAiQuotas,
+                      onTap: () =>
+                          onItemSelected(AppSidebarItem.masterAiQuotas),
+                    ),
+                    const SizedBox(height: 6),
+                    _SidebarMenuItem(
+                      icon: Icons.campaign_rounded,
+                      title: 'Campanhas & Push',
+                      isCollapsed: isCollapsed,
+                      isSelected: activeItem == AppSidebarItem.marketingStudio,
+                      onTap: () =>
+                          onItemSelected(AppSidebarItem.marketingStudio),
+                    ),
+                  ],
+                  if (currentUser?.isAdmin == true ||
+                      currentUser?.isSuperAdmin == true) ...[
+                    const SizedBox(height: 6),
+                    // _SidebarMenuItem(
+                    //   icon: Icons.web_rounded,
+                    //   title: 'Meu Site',
+                    //   isCollapsed: isCollapsed,
+                    //   isSelected: activeItem == AppSidebarItem.sites,
+                    //   onTap: () => onItemSelected(AppSidebarItem.sites),
+                    // ),
+                  ],
+                  if (canManageUsers) ...[
+                    const SizedBox(height: 6),
+                    _SidebarMenuItem(
+                      icon: Icons.manage_accounts_rounded,
+                      title: 'Usuários',
+                      isCollapsed: isCollapsed,
+                      isSelected: activeItem == AppSidebarItem.users,
+                      onTap: () => onItemSelected(AppSidebarItem.users),
+                    ),
+                  ],
+                  if (canManageSettings) ...[
+                    const SizedBox(height: 6),
+                    _SidebarMenuItem(
+                      icon: Icons.tune_rounded,
+                      title: 'Configurações',
+                      isCollapsed: isCollapsed,
+                      isSelected: activeItem == AppSidebarItem.settings,
+                      onTap: () => onItemSelected(AppSidebarItem.settings),
+                    ),
+                  ],
                 ],
-                if (canViewSuppliers) ...[
-                  const SizedBox(height: 6),
-                  _SidebarMenuItem(
-                    icon: Icons.local_shipping_outlined,
-                    title: 'Fornecedores',
-                    isCollapsed: isCollapsed,
-                    isSelected: activeItem == AppSidebarItem.suppliers,
-                    onTap: () => onItemSelected(AppSidebarItem.suppliers),
-                  ),
-                ],
-                if (canViewProposals) ...[
-                  const SizedBox(height: 6),
-                  _SidebarMenuItem(
-                    icon: Icons.description_outlined,
-                    title: 'Propostas',
-                    isCollapsed: isCollapsed,
-                    isSelected: activeItem == AppSidebarItem.proposals,
-                    onTap: () => onItemSelected(AppSidebarItem.proposals),
-                  ),
-                ],
-                const SizedBox(height: 6),
-                _SidebarMenuItem(
-                  icon: Icons.engineering_rounded,
-                  title: 'Visitas Técnicas',
-                  isCollapsed: isCollapsed,
-                  isSelected: activeItem == AppSidebarItem.technicalVisits,
-                  onTap: () => onItemSelected(AppSidebarItem.technicalVisits),
-                ),
-                if (canViewContracts) ...[
-                  const SizedBox(height: 6),
-                  _SidebarMenuItem(
-                    icon: Icons.history_edu_rounded,
-                    title: 'Contratos',
-                    isCollapsed: isCollapsed,
-                    isSelected: activeItem == AppSidebarItem.contracts,
-                    onTap: () => onItemSelected(AppSidebarItem.contracts),
-                  ),
-                ],
-                const SizedBox(height: 6),
-                _SidebarMenuItem(
-                  icon: Icons.account_balance_wallet_outlined,
-                  title: 'Financeiro',
-                  isCollapsed: isCollapsed,
-                  isSelected: activeItem == AppSidebarItem.finance,
-                  onTap: () => onItemSelected(AppSidebarItem.finance),
-                ),
-                if (currentUser?.isAdmin == true) ...[
-                  const SizedBox(height: 6),
-                  _SidebarMenuItem(
-                    icon: Icons.receipt_long_rounded,
-                    title: 'Notas Fiscais',
-                    isCollapsed: isCollapsed,
-                    isSelected: activeItem == AppSidebarItem.invoices,
-                    onTap: () => onItemSelected(AppSidebarItem.invoices),
-                  ),
-                ],
-                if (currentUser?.isAdmin == true) ...[
-                  const SizedBox(height: 6),
-                  _SidebarMenuItem(
-                    icon: Icons.solar_power_rounded,
-                    title: 'Monitoramento',
-                    badgeCount: monitoringAlertCount,
-                    isCollapsed: isCollapsed,
-                    isSelected: activeItem == AppSidebarItem.monitoring,
-                    onTap: () => onItemSelected(AppSidebarItem.monitoring),
-                  ),
-                ],
-                if (canViewSolarCredits) ...[
-                  const SizedBox(height: 6),
-                  _SidebarMenuItem(
-                    icon: Icons.energy_savings_leaf_rounded,
-                    title: 'Créditos Solar (GD)',
-                    isCollapsed: isCollapsed,
-                    isSelected: activeItem == AppSidebarItem.solarCredits,
-                    onTap: () => onItemSelected(AppSidebarItem.solarCredits),
-                  ),
-                ],
-                if (canViewSolarCredits) ...[
-                  const SizedBox(height: 6),
-                  _SidebarMenuItem(
-                    icon: Icons.auto_graph_rounded,
-                    title: 'Cotas & Custos IA',
-                    isCollapsed: isCollapsed,
-                    isSelected: activeItem == AppSidebarItem.masterAiQuotas,
-                    onTap: () => onItemSelected(AppSidebarItem.masterAiQuotas),
-                  ),
-                  const SizedBox(height: 6),
-                  _SidebarMenuItem(
-                    icon: Icons.campaign_rounded,
-                    title: 'Campanhas & Push',
-                    isCollapsed: isCollapsed,
-                    isSelected: activeItem == AppSidebarItem.marketingStudio,
-                    onTap: () => onItemSelected(AppSidebarItem.marketingStudio),
-                  ),
-                ],
-                if (currentUser?.isAdmin == true ||
-                    currentUser?.isSuperAdmin == true) ...[
-                  const SizedBox(height: 6),
-                  // _SidebarMenuItem(
-                  //   icon: Icons.web_rounded,
-                  //   title: 'Meu Site',
-                  //   isCollapsed: isCollapsed,
-                  //   isSelected: activeItem == AppSidebarItem.sites,
-                  //   onTap: () => onItemSelected(AppSidebarItem.sites),
-                  // ),
-                ],
-                if (canManageUsers) ...[
-                  const SizedBox(height: 6),
-                  _SidebarMenuItem(
-                    icon: Icons.manage_accounts_rounded,
-                    title: 'Usuários',
-                    isCollapsed: isCollapsed,
-                    isSelected: activeItem == AppSidebarItem.users,
-                    onTap: () => onItemSelected(AppSidebarItem.users),
-                  ),
-                ],
-                if (canManageSettings) ...[
-                  const SizedBox(height: 6),
-                  _SidebarMenuItem(
-                    icon: Icons.tune_rounded,
-                    title: 'Configurações',
-                    isCollapsed: isCollapsed,
-                    isSelected: activeItem == AppSidebarItem.settings,
-                    onTap: () => onItemSelected(AppSidebarItem.settings),
-                  ),
-                ],
-              ],
+              ),
             ),
-          ),
 
-          // ── AÇÕES EXTRAS NO DRAWER (EXCLUSIVO APP MOBILE: TEMA + SAIR) ─────
-          if (footerActions != null && !isCollapsed)
+            // ── AÇÕES EXTRAS NO DRAWER (EXCLUSIVO APP MOBILE: TEMA + SAIR) ─────
+            if (footerActions != null && !isCollapsed)
+              Container(
+                padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+                decoration: const BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: Color(0xFF1E293B), width: 1),
+                  ),
+                ),
+                child: footerActions,
+              ),
+
+            // ── RODAPÉ SUTIL DA SIDEBAR ─────────────────────────────────────────
             Container(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+              padding: EdgeInsets.symmetric(
+                  vertical: 12, horizontal: isCollapsed ? 6 : 14),
               decoration: const BoxDecoration(
                 border: Border(
                   top: BorderSide(color: Color(0xFF1E293B), width: 1),
                 ),
               ),
-              child: footerActions,
-            ),
-
-          // ── RODAPÉ SUTIL DA SIDEBAR ─────────────────────────────────────────
-          Container(
-            padding: EdgeInsets.symmetric(
-                vertical: 12, horizontal: isCollapsed ? 6 : 14),
-            decoration: const BoxDecoration(
-              border: Border(
-                top: BorderSide(color: Color(0xFF1E293B), width: 1),
-              ),
-            ),
-            child: isCollapsed
-                ? Center(
-                    child: Tooltip(
-                      message: 'TAOS CRM v1.0',
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF10B981),
-                          shape: BoxShape.circle,
+              child: isCollapsed
+                  ? Center(
+                      child: Tooltip(
+                        message: 'TAOS CRM v1.0',
+                        child: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF10B981),
+                            shape: BoxShape.circle,
+                          ),
                         ),
                       ),
+                    )
+                  : Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF10B981),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'TAOS CRM Online',
+                          style: GoogleFonts.inter(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: const Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
                     ),
-                  )
-                : Row(
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF10B981),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'TAOS CRM Online',
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF64748B),
-                        ),
-                      ),
-                    ],
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -384,7 +396,8 @@ class _SidebarMenuItem extends StatelessWidget {
 
   Widget _badge({bool small = false}) => Container(
         constraints: BoxConstraints(minWidth: small ? 16 : 20),
-        padding: EdgeInsets.symmetric(horizontal: small ? 4 : 6, vertical: small ? 1 : 2),
+        padding: EdgeInsets.symmetric(
+            horizontal: small ? 4 : 6, vertical: small ? 1 : 2),
         decoration: BoxDecoration(
           color: const Color(0xFFEF4444),
           borderRadius: BorderRadius.circular(10),
@@ -437,7 +450,8 @@ class _SidebarMenuItem extends StatelessWidget {
                       size: 22,
                     ),
                     if (badgeCount > 0)
-                      Positioned(right: -10, top: -8, child: _badge(small: true)),
+                      Positioned(
+                          right: -10, top: -8, child: _badge(small: true)),
                   ]),
                 ),
               ),
@@ -489,7 +503,9 @@ class _SidebarMenuItem extends StatelessWidget {
                 ),
                 if (badgeCount > 0) ...[
                   const SizedBox(width: 6),
-                  Tooltip(message: '$badgeCount alerta(s) de usina', child: _badge()),
+                  Tooltip(
+                      message: '$badgeCount alerta(s) de usina',
+                      child: _badge()),
                 ],
                 if (isSelected) ...[
                   const SizedBox(width: 4),

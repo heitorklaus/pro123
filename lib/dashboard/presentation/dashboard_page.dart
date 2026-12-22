@@ -12,9 +12,12 @@ import 'package:intl/intl.dart';
 import '../../app/layout/app_sidebar.dart';
 import '../../app/services/push_notification_service.dart';
 import '../../app/theme/app_colors.dart';
+import '../../app/theme/app_background.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/feature_guided_tour.dart';
 import '../../app/widgets/module_screen_tips_catalog.dart';
+import '../../app/widgets/personalization_panel.dart';
+import '../../app/widgets/top_shortcuts.dart';
 import '../../app/widgets/taos_logo.dart';
 import '../../app/widgets/taos_splash_view.dart';
 import '../../auth/data/repositories/auth_repository.dart';
@@ -111,6 +114,8 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void initState() {
     super.initState();
+    AppBackgroundController.styleNotifier.addListener(_onBackgroundChanged);
+    AppBackgroundController.opacityNotifier.addListener(_onBackgroundChanged);
     _authRepo = Modular.get<AuthRepository>();
 
     final initialItem = Modular.args.data;
@@ -238,6 +243,10 @@ class _DashboardPageState extends State<DashboardPage> {
         setState(() {
           _currentUser = user;
         });
+        if (user != null) {
+          AppBackgroundController.loadForUser(user.uid);
+          TopShortcutsController.loadForUser(user.uid);
+        }
 
         // Desativado em 20/12/2026: evitava recompilar dezenas de PDFs antigos ao abrir o painel.
         // Caso algum fluxo volte a precisar de compilação automática em segundo plano, basta descomentar abaixo.
@@ -383,8 +392,103 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
+  /// Atalhos possíveis da barra do topo, conforme as permissões do usuário.
+  List<TopShortcutDef> _topShortcutDefs({
+    required String productsTitle,
+    required IconData productsIcon,
+  }) {
+    final u = _currentUser;
+    final isSolar = _preferredSector == ProductSector.solarPlant;
+    final isAdmin = u?.isAdmin == true;
+    final isMaster = UserModel.isMasterEmail(u?.email);
+    TopShortcutDef mod(String id, String label, IconData icon, Color color,
+            AppSidebarItem item) =>
+        TopShortcutDef(
+          id: id,
+          label: label,
+          icon: icon,
+          color: color,
+          isAction: false,
+          onTap: () => _handleSidebarItemSelected(item),
+        );
+    return [
+      if (u?.canCreateProducts ?? false)
+        TopShortcutDef(
+          id: 'acao_nova_usina',
+          label: isSolar ? 'Nova Usina' : 'Novo Estudo',
+          icon: isSolar
+              ? Icons.solar_power_rounded
+              : Icons.design_services_rounded,
+          color: const Color(0xFFF59E0B),
+          isAction: true,
+          onTap: _quickNewSolarPlant,
+        ),
+      if (u?.canCreateProposals ?? false)
+        TopShortcutDef(
+          id: 'acao_nova_proposta',
+          label: 'Nova Proposta',
+          icon: Icons.description_rounded,
+          color: const Color(0xFF818CF8),
+          isAction: true,
+          onTap: _quickNewProposal,
+        ),
+      if (u?.canCreateClients ?? false)
+        TopShortcutDef(
+          id: 'acao_novo_cliente',
+          label: 'Novo Cliente',
+          icon: Icons.person_add_alt_1_rounded,
+          color: const Color(0xFF10B981),
+          isAction: true,
+          onTap: _quickNewClient,
+        ),
+      mod('mod_inicio', 'Início', Icons.dashboard_outlined,
+          const Color(0xFF60A5FA), AppSidebarItem.dashboard),
+      if (u?.canViewClients ?? false)
+        mod('mod_clientes', 'Clientes', Icons.people_alt_rounded,
+            const Color(0xFF34D399), AppSidebarItem.clients),
+      if (u?.canViewProducts ?? false)
+        mod('mod_produtos', productsTitle, productsIcon,
+            const Color(0xFFFBBF24), AppSidebarItem.products),
+      if (u?.canViewSuppliers ?? false)
+        mod('mod_fornecedores', 'Fornecedores', Icons.local_shipping_outlined,
+            const Color(0xFF94A3B8), AppSidebarItem.suppliers),
+      if (u?.canViewProposals ?? false)
+        mod('mod_propostas', 'Propostas', Icons.description_outlined,
+            const Color(0xFF818CF8), AppSidebarItem.proposals),
+      mod('mod_visitas', 'Visitas Técnicas', Icons.engineering_rounded,
+          const Color(0xFF22D3EE), AppSidebarItem.technicalVisits),
+      if (u?.canViewContracts ?? false)
+        mod('mod_contratos', 'Contratos', Icons.history_edu_rounded,
+            const Color(0xFFC084FC), AppSidebarItem.contracts),
+      mod('mod_financeiro', 'Financeiro', Icons.account_balance_wallet_outlined,
+          const Color(0xFF4ADE80), AppSidebarItem.finance),
+      if (isAdmin)
+        mod('mod_notas', 'Notas Fiscais', Icons.receipt_long_rounded,
+            const Color(0xFF38BDF8), AppSidebarItem.invoices),
+      if (isAdmin)
+        mod('mod_monitoramento', 'Monitoramento', Icons.solar_power_rounded,
+            const Color(0xFFFB923C), AppSidebarItem.monitoring),
+      if (isMaster)
+        mod('mod_creditos', 'Créditos Solar', Icons.energy_savings_leaf_rounded,
+            const Color(0xFF86EFAC), AppSidebarItem.solarCredits),
+      if (u?.canManageUsers ?? false)
+        mod('mod_usuarios', 'Usuários', Icons.manage_accounts_rounded,
+            const Color(0xFFF472B6), AppSidebarItem.users),
+      if (u?.canManageSettings ?? false)
+        mod('mod_config', 'Configurações', Icons.tune_rounded,
+            const Color(0xFFCBD5E1), AppSidebarItem.settings),
+    ];
+  }
+
+  void _onBackgroundChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    AppBackgroundController.styleNotifier.removeListener(_onBackgroundChanged);
+    AppBackgroundController.opacityNotifier
+        .removeListener(_onBackgroundChanged);
     _plantAlertsSub?.cancel();
     _userSub?.cancel();
     _subscriptionSub?.cancel();
@@ -1041,12 +1145,12 @@ class _DashboardPageState extends State<DashboardPage> {
             ? Icons.sensors_rounded
             : Icons.inventory_2_outlined;
 
-    final canCreateProducts = _currentUser?.canCreateProducts ?? false;
-    final canCreateProposals = _currentUser?.canCreateProposals ?? false;
-    final canCreateClients = _currentUser?.canCreateClients ?? false;
 
+    final hasCustomBg = AppBackgroundController.isActive;
     final scaffoldWidget = Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: hasCustomBg
+          ? Colors.transparent
+          : Theme.of(context).scaffoldBackgroundColor,
       extendBody: isMobile,
       floatingActionButton: _currentUser != null
           ? SupportChatFab(currentUser: _currentUser!)
@@ -1083,7 +1187,16 @@ class _DashboardPageState extends State<DashboardPage> {
             )
           : null,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0F172A),
+        backgroundColor: AppBackgroundController.sidebarColor(),
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        // Com fundo personalizado, a linha que separa o menu do miolo
+        // continua por baixo da barra do topo.
+        shape: hasCustomBg && !isMobile
+            ? const Border(
+                bottom: BorderSide(color: Color(0xFF1E293B), width: 1),
+              )
+            : null,
         foregroundColor: Colors.white,
         elevation: 0,
         toolbarHeight: isMobile ? null : 64,
@@ -1132,101 +1245,59 @@ class _DashboardPageState extends State<DashboardPage> {
                           scrollDirection: Axis.horizontal,
                           child: Row(
                             children: [
-                              InkWell(
+                              TopSearchBox(
                                 onTap: _openGlobalSearch,
-                                borderRadius: BorderRadius.circular(11),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 14, vertical: 9),
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      colors: [
-                                        const Color(0xFFF59E0B)
-                                            .withValues(alpha: 0.16),
-                                        const Color(0xFF1E293B)
-                                            .withValues(alpha: 0.9),
-                                      ],
-                                    ),
-                                    borderRadius: BorderRadius.circular(11),
-                                    border: Border.all(
-                                      color: const Color(0xFFF59E0B)
-                                          .withValues(alpha: 0.5),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(Icons.search_rounded,
-                                          color: Color(0xFFFBBF24), size: 17),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        'Busca',
-                                        style: GoogleFonts.inter(
-                                          color: const Color(0xFFE2E8F0),
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 7, vertical: 3),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFF59E0B)
-                                              .withValues(alpha: 0.2),
-                                          borderRadius:
-                                              BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          'CTRL K',
-                                          style: GoogleFonts.inter(
-                                            color: const Color(0xFFFBBF24),
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                                width: _isSidebarCollapsed ? 380 : 340,
+                              ),
+                              const SizedBox(width: 6),
+                              IconButton(
+                                tooltip: 'Configurar atalhos do topo',
+                                icon: const Icon(
+                                  Icons.dashboard_customize_outlined,
+                                  color: Color(0xFF93C5FD),
+                                  size: 21,
+                                ),
+                                onPressed: () => TopShortcutsDialog.show(
+                                  context,
+                                  _topShortcutDefs(
+                                    productsTitle: productsTitle,
+                                    productsIcon: productsIcon,
                                   ),
                                 ),
                               ),
-                              if (canCreateProducts ||
-                                  canCreateProposals ||
-                                  canCreateClients) ...[
-                                const SizedBox(width: 12),
-                                if (canCreateProducts)
-                                  _QuickTopButton(
-                                    label: _preferredSector ==
-                                            ProductSector.solarPlant
-                                        ? 'NOVA USINA'
-                                        : 'NOVO ESTUDO',
-                                    icon: _preferredSector ==
-                                            ProductSector.solarPlant
-                                        ? Icons.solar_power_rounded
-                                        : Icons.design_services_rounded,
-                                    color: const Color(0xFFF59E0B),
-                                    onTap: _quickNewSolarPlant,
-                                  ),
-                                if (canCreateProducts &&
-                                    (canCreateProposals || canCreateClients))
-                                  const _TopDivider(),
-                                if (canCreateProposals)
-                                  _QuickTopButton(
-                                    label: 'NOVA PROPOSTA',
-                                    icon: Icons.description_rounded,
-                                    color: const Color(0xFF818CF8),
-                                    onTap: _quickNewProposal,
-                                  ),
-                                if (canCreateProposals && canCreateClients)
-                                  const _TopDivider(),
-                                if (canCreateClients)
-                                  _QuickTopButton(
-                                    label: 'NOVO CLIENTE',
-                                    icon: Icons.person_add_alt_1_rounded,
-                                    color: const Color(0xFF10B981),
-                                    onTap: _quickNewClient,
-                                  ),
-                              ],
+                              ValueListenableBuilder<List<String>>(
+                                valueListenable:
+                                    TopShortcutsController.idsNotifier,
+                                builder: (context, ids, _) {
+                                  final defs = {
+                                    for (final d in _topShortcutDefs(
+                                      productsTitle: productsTitle,
+                                      productsIcon: productsIcon,
+                                    ))
+                                      d.id: d,
+                                  };
+                                  final chosen = ids
+                                      .where(defs.containsKey)
+                                      .map((id) => defs[id]!)
+                                      .toList();
+                                  return Row(
+                                    children: [
+                                      for (var i = 0;
+                                          i < chosen.length;
+                                          i++) ...[
+                                        if (i > 0) const _TopDivider(),
+                                        if (i == 0) const SizedBox(width: 6),
+                                        _QuickTopButton(
+                                          label: chosen[i].label.toUpperCase(),
+                                          icon: chosen[i].icon,
+                                          color: chosen[i].color,
+                                          onTap: chosen[i].onTap,
+                                        ),
+                                      ],
+                                    ],
+                                  );
+                                },
+                              ),
                             ],
                           ),
                         ),
@@ -1404,24 +1475,16 @@ class _DashboardPageState extends State<DashboardPage> {
                   );
                 },
               ),
-            ValueListenableBuilder<ThemeMode>(
-              valueListenable: AppTheme.themeModeNotifier,
-              builder: (context, themeMode, _) {
-                final isDark = themeMode == ThemeMode.dark;
-                return IconButton(
-                  tooltip: isDark
-                      ? 'Mudar para Tema Claro'
-                      : 'Mudar para Tema Escuro',
-                  icon: Icon(
-                    isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-                    color: isDark
-                        ? const Color(0xFFFBBF24)
-                        : const Color(0xFF94A3B8),
-                    size: 22,
-                  ),
-                  onPressed: () => AppTheme.toggleThemeMode(),
-                );
-              },
+            Builder(
+              builder: (btnCtx) => IconButton(
+                tooltip: 'Personalizar (tema e plano de fundo)',
+                icon: const Icon(
+                  Icons.palette_outlined,
+                  color: Color(0xFF818CF8),
+                  size: 22,
+                ),
+                onPressed: () => PersonalizationPanel.show(btnCtx),
+              ),
             ),
             IconButton(
               tooltip: 'Sair do Sistema',
@@ -1453,15 +1516,21 @@ class _DashboardPageState extends State<DashboardPage> {
               },
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  return SizedBox(
-                    width: constraints.maxWidth,
-                    height: constraints.maxHeight,
-                    child: _buildMioloWithModuleTips(),
+                  return Stack(
+                    children: [
+                      SizedBox(
+                        width: constraints.maxWidth,
+                        height: constraints.maxHeight,
+                        child: _buildMioloWithModuleTips(),
+                      ),
+                    ],
                   );
                 },
               ),
             )
-          : Row(
+          : Stack(
+              children: [
+                Row(
               children: [
                 AppSidebar(
                   activeItem: _activeItem,
@@ -1487,6 +1556,8 @@ class _DashboardPageState extends State<DashboardPage> {
                 ),
               ],
             ),
+              ],
+            ),
     );
 
     return CallbackShortcuts(
@@ -1498,6 +1569,15 @@ class _DashboardPageState extends State<DashboardPage> {
       },
       child: Stack(
         children: [
+          // Plano de fundo único atrás da barra do topo, menu lateral e miolo
+          if (hasCustomBg) ...[
+            Positioned.fill(
+              child: ColoredBox(
+                color: Theme.of(context).scaffoldBackgroundColor,
+              ),
+            ),
+            const Positioned.fill(child: AppBackgroundLayer()),
+          ],
           scaffoldWidget,
           if (showNativeTrialRibbon && !_isSubscriptionExpiredLocked)
             Positioned(

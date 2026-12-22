@@ -7,6 +7,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'firebase_options.dart';
 import 'app/app_module.dart';
 import 'app/app_widget.dart';
+import 'app/theme/app_background.dart';
 import 'app/theme/app_theme.dart';
 
 void main() async {
@@ -23,6 +24,7 @@ void main() async {
     );
   }
   await AppTheme.initThemeMode();
+  await AppBackgroundController.init();
 
   runApp(
     ModularApp(
