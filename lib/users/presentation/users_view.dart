@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../../invoices/presentation/widgets/nfse_city_warning.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -104,7 +105,9 @@ class _TableViewState extends State<_TableView> {
       _repo = AuthRepository();
     }
     _currentUser = widget.currentUser;
+    NfseCityWarning.superAdminViewing = widget.currentUser?.isSuperAdmin == true;
     _userSub = _repo.getCurrentUserStream().listen((user) {
+      NfseCityWarning.superAdminViewing = user?.isSuperAdmin == true;
       if (mounted) {
         setState(() {
           _currentUser = user;
@@ -1007,6 +1010,7 @@ class _AdminTreeGroup extends StatelessWidget {
                               _RoleBadge(role: admin.role),
                             ],
                           ),
+                          NfseCityWarning(companyId: admin.effectiveCompanyId, visible: NfseCityWarning.superAdminViewing),
                           const SizedBox(height: 2),
                           Text(
                             admin.email,
@@ -1493,6 +1497,8 @@ class _UserRow extends StatelessWidget {
                             ),
                           ],
                         ),
+                      if (user.isAdmin)
+                        NfseCityWarning(companyId: user.effectiveCompanyId, visible: NfseCityWarning.superAdminViewing),
                     ],
                   ),
                 ),

@@ -123,13 +123,55 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // 🧾 Notas Fiscais (NFS-e): o backend (mavis-bot) assina e envia; o app só pede.
+    function isSuperAdminUser() {
+      return isSignedIn() && (isHeitorMaster() ||
+        getUserData().role.lower() in ['superadmin', 'master']);
+    }
+    match /nfse_requests/{id} {
+      allow read: if inMyCompany(resource.data.companyId) || isSuperAdminUser();
+      allow create: if (inMyCompany(request.resource.data.companyId) || isSuperAdminUser()) &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.requestedBy == request.auth.uid;
+      allow update, delete: if false;
+    }
+    // Envio do certificado: só criar (o backend lê e apaga). Ninguém lê pelo app.
+    match /nfse_cert_uploads/{companyId} {
+      allow create, update: if isCompanyAdmin() && (inMyCompany(companyId) || isSuperAdminUser());
+      allow read, delete: if false;
+    }
+    match /nfse_invoices/{id} {
+      allow read: if inMyCompany(resource.data.companyId) || isSuperAdminUser();
+      allow write: if false;
+    }
+    match /nfse_certificates/{id} {
+      allow read, write: if false;
+    }
+    match /nfse_counters/{id} {
+      allow read, write: if false;
+    }
+    match /system_secrets/{id} {
+      allow read, write: if false;
+    }
+    // Mapa de cidades e configurações globais: todos leem, só o superAdmin edita.
+    match /nfse_city_config/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdminUser();
+    }
+    match /nfse_settings/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdminUser();
+    }
+
     // Regras Padrão para Coleções Gerais do CRM (Leads, Clientes, Tarefas, etc.)
     // As coleções de monitoramento ficam fora: no Firestore, qualquer regra que
     // libera vence, então a regra geral anularia as restrições acima.
     match /{collection}/{document=**} {
       allow read, write: if isSignedIn() &&
         !(collection in ['monitoring_credentials', 'monitoring_accounts', 'monitoring_plants',
-          'monitoring_alerts', 'monitoring_alert_batches', 'monitoring_alert_runs']);
+          'monitoring_alerts', 'monitoring_alert_batches', 'monitoring_alert_runs',
+          'nfse_requests', 'nfse_cert_uploads', 'nfse_invoices', 'nfse_certificates',
+          'nfse_counters', 'system_secrets', 'nfse_city_config', 'nfse_settings']);
     }
   }
 }

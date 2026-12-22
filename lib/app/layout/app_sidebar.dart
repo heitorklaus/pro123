@@ -14,6 +14,7 @@ enum AppSidebarItem {
   roofStudies,
   contracts,
   finance,
+  invoices,
   solarCredits,
   monitoring,
   sites,
@@ -214,6 +215,16 @@ class AppSidebar extends StatelessWidget {
                   isSelected: activeItem == AppSidebarItem.finance,
                   onTap: () => onItemSelected(AppSidebarItem.finance),
                 ),
+                if (currentUser?.isAdmin == true) ...[
+                  const SizedBox(height: 6),
+                  _SidebarMenuItem(
+                    icon: Icons.receipt_long_rounded,
+                    title: 'Notas Fiscais',
+                    isCollapsed: isCollapsed,
+                    isSelected: activeItem == AppSidebarItem.invoices,
+                    onTap: () => onItemSelected(AppSidebarItem.invoices),
+                  ),
+                ],
                 if (currentUser?.isAdmin == true) ...[
                   const SizedBox(height: 6),
                   _SidebarMenuItem(

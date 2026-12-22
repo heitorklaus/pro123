@@ -39,6 +39,7 @@ import '../../marketing/data/repositories/promo_campaign_repository.dart';
 import '../../marketing/domain/models/promo_campaign_model.dart';
 import '../../marketing/presentation/master_promo_studio_view.dart';
 import '../../technical_visits/presentation/technical_visits_view.dart';
+import '../../invoices/presentation/invoices_view.dart';
 import '../../marketing/presentation/widgets/promo_campaign_display_dialog.dart';
 import '../../solar_credits/data/repositories/solar_credit_repository.dart';
 import '../../solar_credits/domain/models/solar_credit_models.dart';
@@ -2315,6 +2316,8 @@ class _DashboardPageState extends State<DashboardPage> {
         return SolarCreditsView(currentUser: _currentUser);
       case AppSidebarItem.finance:
         return FinanceView(currentUser: _currentUser);
+      case AppSidebarItem.invoices:
+        return InvoicesView(currentUser: _currentUser);
       case AppSidebarItem.monitoring:
         return MonitoringView(currentUser: _currentUser);
       case AppSidebarItem.masterAiQuotas:
