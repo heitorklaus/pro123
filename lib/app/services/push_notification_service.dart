@@ -19,7 +19,8 @@ class PushNotificationService {
   /// Console do Firebase › Configurações do projeto › Cloud Messaging ›
   /// Configuração da Web › Certificados push da Web. É pública (não é segredo).
   /// Vazia = push desligado no navegador (celular continua funcionando).
-  static const String _webVapidKey = '';
+  static const String _webVapidKey =
+      'BBEpQkZdSKS5NKM50NoplH42mY5Wy7t5WbAZDAnt3lSdXGG57UPhwVI4FJQGXK2nkpVxzdh7AQ12gD7J2Z7XKcM';
 
   static String? _initializedForUid;
   static StreamSubscription<String>? _tokenRefreshSub;
