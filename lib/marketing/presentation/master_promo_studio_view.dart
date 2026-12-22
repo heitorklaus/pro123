@@ -642,6 +642,27 @@ class _MasterPromoStudioViewState extends State<MasterPromoStudioView>
                     );
                   }).toList(),
                 ),
+                const SizedBox(height: 10),
+                Builder(builder: (context) {
+                  final myUid = widget.currentUser?.uid ?? '';
+                  final onlyMe = _audience == PromoAudience.specific &&
+                      _selectedUserIds.length == 1 &&
+                      _selectedUserIds.contains(myUid);
+                  return ChoiceChip(
+                    avatar: const Icon(Icons.science_rounded, size: 16),
+                    selected: onlyMe,
+                    label: const Text('Teste: enviar só para mim'),
+                    selectedColor: const Color(0xFF10B981).withValues(alpha: 0.2),
+                    onSelected: myUid.isEmpty
+                        ? null
+                        : (_) => setState(() {
+                              _audience = PromoAudience.specific;
+                              _selectedUserIds
+                                ..clear()
+                                ..add(myUid);
+                            }),
+                  );
+                }),
                 if (_audience == PromoAudience.specific) ...[
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
