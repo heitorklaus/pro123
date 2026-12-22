@@ -10,6 +10,7 @@ enum AppSidebarItem {
   products,
   suppliers,
   proposals,
+  technicalVisits,
   roofStudies,
   contracts,
   finance,
@@ -187,6 +188,14 @@ class AppSidebar extends StatelessWidget {
                     onTap: () => onItemSelected(AppSidebarItem.proposals),
                   ),
                 ],
+                const SizedBox(height: 6),
+                _SidebarMenuItem(
+                  icon: Icons.engineering_rounded,
+                  title: 'Visitas Técnicas',
+                  isCollapsed: isCollapsed,
+                  isSelected: activeItem == AppSidebarItem.technicalVisits,
+                  onTap: () => onItemSelected(AppSidebarItem.technicalVisits),
+                ),
                 if (canViewContracts) ...[
                   const SizedBox(height: 6),
                   _SidebarMenuItem(

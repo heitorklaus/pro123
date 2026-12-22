@@ -670,4 +670,13 @@ Todos os valores comerciais, margem mínima de lucro e estimativas exibidas ao c
 - **Alerta do Super Admin ([`SuperAdminProfitAlertDialog`](file:///c:/mavis/lib/dashboard/presentation/widgets/super_admin_profit_alert_dialog.dart)):** ao logar como `heitorklaus@hotmail.com`, exibe popup listando empresas ≥ 75% do teto de custo.
 - **Tabela de Benefícios para o Cliente ([`PlanBenefitsTableDialog`](file:///c:/mavis/lib/settings/presentation/widgets/plan_benefits_table_dialog.dart)):** exibida pelo botão `ⓘ` no Passo 3 do Onboarding e na tela de planos — mostra apenas entregas em **propostas no WhatsApp**, **análises de PDF** e **MB de uploads** (nunca expõe custos internos), com números configuráveis em `PlanCostPolicy.clientBenefitsForTier`.
 
+---
+
+## 🔧 8. Serviços Desativados / Reativáveis
+
+- **`ProposalAutoPdfSyncService` (`lib/proposals/data/services/proposal_auto_pdf_sync_service.dart`):**
+  - **Status:** Desativado/comentado em `lib/dashboard/presentation/dashboard_page.dart` (`ProposalAutoPdfSyncService.startSync`).
+  - **Motivo:** Toda vez que o painel abria, ele varria todas as propostas antigas sem `pdfUrl` e recompilava/subia PDFs em lote (~1 MB cada) para o Firebase Storage, consumindo processamento e espaço desnecessariamente (o `mavis-pdf` no servidor e o botão de PDF do painel já geram sob demanda).
+  - **Se algo quebrar:** Basta descomentar `ProposalAutoPdfSyncService.startSync(companyId: user.effectiveCompanyId);` em `lib/dashboard/presentation/dashboard_page.dart` para reativar imediatamente.
+
 

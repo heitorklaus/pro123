@@ -294,6 +294,28 @@ class ModuleScreenTipsCatalog {
           ),
         ];
 
+      case AppSidebarItem.technicalVisits:
+        return const [
+          TourStep(
+            title: 'Visitas Técnicas em Campo 📸',
+            description:
+                'Acompanhe fotos, PDFs, arquivos ZIP e observações enviadas pelos técnicos no WhatsApp ou cadastradas pelo painel.',
+            icon: Icons.engineering_rounded,
+            iconColor: Color(0xFF38BDF8),
+            badgeText: 'DICA 1 DE 2 • VISTORIAS',
+            badgeColor: Color(0xFF38BDF8),
+          ),
+          TourStep(
+            title: 'Da Visita para a Proposta 🚀',
+            description:
+                'Abra qualquer visita técnica para baixar anexos, atualizar o status ou gerar uma proposta comercial para o cliente.',
+            icon: Icons.description_outlined,
+            iconColor: Color(0xFF10B981),
+            badgeText: 'DICA 2 DE 2 • CONVERSÃO',
+            badgeColor: Color(0xFF10B981),
+          ),
+        ];
+
       case AppSidebarItem.sites:
       case AppSidebarItem.marketingStudio:
       case AppSidebarItem.masterAiQuotas:

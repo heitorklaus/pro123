@@ -38,6 +38,7 @@ import '../../finance/presentation/finance_view.dart';
 import '../../marketing/data/repositories/promo_campaign_repository.dart';
 import '../../marketing/domain/models/promo_campaign_model.dart';
 import '../../marketing/presentation/master_promo_studio_view.dart';
+import '../../technical_visits/presentation/technical_visits_view.dart';
 import '../../marketing/presentation/widgets/promo_campaign_display_dialog.dart';
 import '../../solar_credits/data/repositories/solar_credit_repository.dart';
 import '../../solar_credits/domain/models/solar_credit_models.dart';
@@ -237,10 +238,11 @@ class _DashboardPageState extends State<DashboardPage> {
           _currentUser = user;
         });
 
-        // Inicia o ouvinte em segundo plano para compilar PDFs de propostas criadas externamente
+        // Desativado em 20/12/2026: evitava recompilar dezenas de PDFs antigos ao abrir o painel.
+        // Caso algum fluxo volte a precisar de compilação automática em segundo plano, basta descomentar abaixo.
         if (user != null) {
-          ProposalAutoPdfSyncService.startSync(
-              companyId: user.effectiveCompanyId);
+          // ProposalAutoPdfSyncService.startSync(
+          //     companyId: user.effectiveCompanyId);
           if (!_needsOnboarding && !_isCheckingOnboarding) {
             _checkFirstLoginOnboarding();
           }
@@ -2276,6 +2278,13 @@ class _DashboardPageState extends State<DashboardPage> {
             _pendingProposalClient = null;
             _pendingRoofStudy = null;
           }),
+        );
+      case AppSidebarItem.technicalVisits:
+        return TechnicalVisitsView(
+          currentUser: _currentUser,
+          onCreateProposalFromVisit: (_) {
+            setState(() => _activeItem = AppSidebarItem.proposals);
+          },
         );
       case AppSidebarItem.roofStudies:
         return RoofStudiesView(

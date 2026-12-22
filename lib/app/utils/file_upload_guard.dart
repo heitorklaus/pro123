@@ -10,6 +10,8 @@ class FileUploadGuard {
 
   static const int maxFileBytes = 5 * 1024 * 1024; // 5 MB
   static const double maxFileMb = 5.0;
+  static const int maxVideoBytes = 80 * 1024 * 1024; // 80 MB
+  static const double maxVideoMb = 80.0;
 
   static const List<String> allowedPdfAndImageExtensions = [
     'pdf',
@@ -26,6 +28,23 @@ class FileUploadGuard {
     'webp',
   ];
 
+  static const List<String> allowedVisitExtensions = [
+    'pdf',
+    'png',
+    'jpg',
+    'jpeg',
+    'webp',
+    'zip',
+  ];
+
+  static const List<String> allowedVideoExtensions = [
+    'mp4',
+    'mov',
+    'avi',
+    'mkv',
+    'webm',
+  ];
+
   static String extractExtension(String fileName, [String? explicitExt]) {
     final cleanExplicit = (explicitExt ?? '').replaceAll('.', '').trim().toLowerCase();
     if (cleanExplicit.isNotEmpty) return cleanExplicit;
@@ -33,9 +52,16 @@ class FileUploadGuard {
     return parts.length > 1 ? parts.last.trim() : '';
   }
 
-  static bool isAllowedExtension(String ext, {bool imagesOnly = false}) {
+  static bool isAllowedExtension(
+    String ext, {
+    bool imagesOnly = false,
+    bool allowZip = false,
+    bool allowVideo = false,
+  }) {
     final clean = ext.replaceAll('.', '').trim().toLowerCase();
-    final list = imagesOnly ? allowedImageExtensions : allowedPdfAndImageExtensions;
+    if (imagesOnly) return allowedImageExtensions.contains(clean);
+    if (allowVideo && allowedVideoExtensions.contains(clean)) return true;
+    final list = allowZip ? allowedVisitExtensions : allowedPdfAndImageExtensions;
     return list.contains(clean);
   }
 
@@ -45,14 +71,18 @@ class FileUploadGuard {
     required Uint8List bytes,
     String? extension,
     bool imagesOnly = false,
+    bool allowZip = false,
+    bool allowVideo = false,
   }) {
     final ext = extractExtension(fileName, extension);
-    if (!isAllowedExtension(ext, imagesOnly: imagesOnly)) {
+    if (!isAllowedExtension(ext, imagesOnly: imagesOnly, allowZip: allowZip, allowVideo: allowVideo)) {
       _showError(
         context,
         imagesOnly
             ? 'Formato não permitido ($fileName). Envie apenas Imagens (PNG, JPG, WEBP).'
-            : 'Formato não permitido ($fileName). Envie apenas PDF ou Imagem (PNG, JPG, WEBP).',
+            : allowZip
+                ? 'Formato não permitido ($fileName). Envie apenas PDF, Imagem, ZIP${allowVideo ? ' ou Vídeo (MP4/MOV)' : ''}.'
+                : 'Formato não permitido ($fileName). Envie apenas PDF ou Imagem (PNG, JPG, WEBP).',
       );
       return false;
     }
@@ -62,11 +92,15 @@ class FileUploadGuard {
       return false;
     }
 
-    if (bytes.lengthInBytes > maxFileBytes) {
+    final isVideoFile = allowVideo && allowedVideoExtensions.contains(ext);
+    final limitBytes = isVideoFile ? maxVideoBytes : maxFileBytes;
+    final limitLabel = isVideoFile ? '80 MB' : '5 MB';
+
+    if (bytes.lengthInBytes > limitBytes) {
       final sizeMb = (bytes.lengthInBytes / (1024 * 1024)).toStringAsFixed(2);
       _showError(
         context,
-        'Arquivo "$fileName" excede o limite de 5 MB ($sizeMb MB). Reduza o arquivo e tente novamente.',
+        'Arquivo "$fileName" excede o limite de $limitLabel ($sizeMb MB). Reduza o arquivo e tente novamente.',
       );
       return false;
     }
@@ -78,10 +112,18 @@ class FileUploadGuard {
     BuildContext context, {
     bool allowMultiple = false,
     bool imagesOnly = false,
+    bool allowZip = false,
+    bool allowVideo = false,
   }) async {
+    final allowedExts = imagesOnly
+        ? allowedImageExtensions
+        : [
+            ...(allowZip ? allowedVisitExtensions : allowedPdfAndImageExtensions),
+            if (allowVideo) ...allowedVideoExtensions,
+          ];
     final files = await FilePicker.pickFiles(
       type: FileType.custom,
-      allowedExtensions: imagesOnly ? allowedImageExtensions : allowedPdfAndImageExtensions,
+      allowedExtensions: allowedExts,
       allowMultiple: allowMultiple,
     );
     if (files.isEmpty) return const [];
@@ -96,6 +138,8 @@ class FileUploadGuard {
         bytes: bytes,
         extension: file.extension,
         imagesOnly: imagesOnly,
+        allowZip: allowZip,
+        allowVideo: allowVideo,
       )) {
         valid.add((
           name: file.name,
