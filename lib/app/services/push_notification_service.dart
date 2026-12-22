@@ -15,6 +15,12 @@ import '../../solar_credits/presentation/widgets/solar_credit_due_alert_dialog.d
 class PushNotificationService {
   PushNotificationService._();
 
+  /// Chave pública "Web Push" (VAPID) do Firebase:
+  /// Console do Firebase › Configurações do projeto › Cloud Messaging ›
+  /// Configuração da Web › Certificados push da Web. É pública (não é segredo).
+  /// Vazia = push desligado no navegador (celular continua funcionando).
+  static const String _webVapidKey = '';
+
   static String? _initializedForUid;
   static StreamSubscription<String>? _tokenRefreshSub;
   static StreamSubscription<RemoteMessage>? _onMessageSub;
@@ -102,7 +108,11 @@ class PushNotificationService {
       }
 
       // Obtém e salva o token FCM atual do aparelho
-      final token = await messaging.getToken();
+      if (kIsWeb && _webVapidKey.isEmpty) {
+        debugPrint('[PushNotificationService] Push no navegador desligado: falta a chave VAPID.');
+        return;
+      }
+      final token = await messaging.getToken(vapidKey: kIsWeb ? _webVapidKey : null);
       if (token != null && token.isNotEmpty) {
         await _saveTokenToUser(user.uid, token);
       }

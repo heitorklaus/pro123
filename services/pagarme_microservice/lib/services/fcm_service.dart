@@ -101,23 +101,30 @@ class FcmService {
     List<String> targetUserIds = const [],
   }) async {
     final accessToken = await _getAccessToken();
+    const base =
+        'https://firestore.googleapis.com/v1/projects/$_projectId/databases/(default)/documents';
 
-    // Busca usuários no Firestore usando o access_token administrativo
-    final usersResp = await http.get(
-      Uri.parse(
-        'https://firestore.googleapis.com/v1/projects/$_projectId/databases/(default)/documents/users?pageSize=500',
-      ),
-      headers: {'Authorization': 'Bearer $accessToken'},
-    );
-
-    if (usersResp.statusCode < 200 || usersResp.statusCode >= 300) {
-      throw Exception('Erro ao listar usuários Firestore: ${usersResp.body}');
-    }
-
-    final usersJson = jsonDecode(usersResp.body) as Map<String, dynamic>;
-    final docs = (usersJson['documents'] as List?) ?? const [];
+    // Busca TODOS os usuários (paginado, 300 por página).
+    final docs = <dynamic>[];
+    String? pageToken;
+    do {
+      final usersResp = await http.get(
+        Uri.parse(
+          '$base/users?pageSize=300${pageToken != null ? '&pageToken=${Uri.encodeQueryComponent(pageToken)}' : ''}',
+        ),
+        headers: {'Authorization': 'Bearer $accessToken'},
+      );
+      if (usersResp.statusCode < 200 || usersResp.statusCode >= 300) {
+        throw Exception('Erro ao listar usuários Firestore: ${usersResp.body}');
+      }
+      final usersJson = jsonDecode(usersResp.body) as Map<String, dynamic>;
+      docs.addAll((usersJson['documents'] as List?) ?? const []);
+      final next = (usersJson['nextPageToken'] ?? '').toString();
+      pageToken = next.isEmpty ? null : next;
+    } while (pageToken != null);
 
     final tokens = <String>{};
+    final tokenOwner = <String, String>{}; // token -> caminho do doc do usuário
     final normAudience = audience.trim().toLowerCase();
 
     for (final rawDoc in docs) {
@@ -125,8 +132,6 @@ class FcmService {
       final fullName = (rawDoc['name'] ?? '').toString();
       final uid = fullName.split('/').last;
       final fields = (rawDoc['fields'] as Map?)?.cast<String, dynamic>() ?? {};
-      final email = (_strField(fields, 'email') ?? '').trim().toLowerCase();
-      if (email == 'heitorklaus@hotmail.com') continue;
 
       final tier =
           (_strField(fields, 'aiPlanTier') ?? 'premium').trim().toLowerCase();
@@ -161,14 +166,19 @@ class FcmService {
       }
 
       if (!matches) continue;
-      tokens.addAll(_arrStringField(fields, 'fcmTokens'));
+      for (final t in _arrStringField(fields, 'fcmTokens')) {
+        tokens.add(t);
+        tokenOwner[t] = fullName;
+      }
     }
 
     int sentCount = 0;
     int failedCount = 0;
+    int removedCount = 0;
     String? lastError;
+    final deadByDoc = <String, List<String>>{};
 
-    for (final token in tokens) {
+    Future<void> sendOne(String token) async {
       final fcmResp = await http.post(
         Uri.parse(
           'https://fcm.googleapis.com/v1/projects/$_projectId/messages:send',
@@ -209,14 +219,70 @@ class FcmService {
       } else {
         failedCount++;
         lastError = fcmResp.body;
+        // Token morto (app desinstalado, aparelho trocado...): remove do usuário.
+        final dead = fcmResp.statusCode == 404 ||
+            fcmResp.body.contains('UNREGISTERED') ||
+            (fcmResp.statusCode == 400 &&
+                fcmResp.body.contains('registration token'));
+        final owner = tokenOwner[token];
+        if (dead && owner != null) {
+          deadByDoc.putIfAbsent(owner, () => []).add(token);
+        }
       }
+    }
+
+    // Envia em lotes de 20 em paralelo.
+    final list = tokens.toList();
+    for (var i = 0; i < list.length; i += 20) {
+      await Future.wait(
+        list.skip(i).take(20).map((t) => sendOne(t).catchError((Object e) {
+              failedCount++;
+              lastError = e.toString();
+            })),
+      );
+    }
+
+    for (final entry in deadByDoc.entries) {
+      try {
+        final r = await http.post(
+          Uri.parse('$base:commit'),
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'writes': [
+              {
+                'transform': {
+                  'document': entry.key,
+                  'fieldTransforms': [
+                    {
+                      'fieldPath': 'fcmTokens',
+                      'removeAllFromArray': {
+                        'values': [
+                          for (final t in entry.value) {'stringValue': t},
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        );
+        if (r.statusCode >= 200 && r.statusCode < 300) {
+          removedCount += entry.value.length;
+        }
+      } catch (_) {}
     }
 
     return {
       'success': true,
+      'usersScanned': docs.length,
       'tokensFound': tokens.length,
       'sentCount': sentCount,
       'failedCount': failedCount,
+      'removedDeadTokens': removedCount,
       if (lastError != null) 'lastError': lastError,
     };
   }

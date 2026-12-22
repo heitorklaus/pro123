@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
@@ -317,6 +318,9 @@ class _MasterPromoStudioViewState extends State<MasterPromoStudioView>
 
       // Dispara também via FCM HTTP v1 (para barra de notificações Android/iOS mesmo com app fechado)
       int fcmSent = 0;
+      int fcmFailed = 0;
+      int fcmRemoved = 0;
+      String? fcmError;
       try {
         final baseUrl = await PagarmeCheckoutService.getMicroserviceBaseUrl();
         if (baseUrl.isNotEmpty) {
@@ -332,13 +336,19 @@ class _MasterPromoStudioViewState extends State<MasterPromoStudioView>
                   'targetUserIds': draft.targetUserIds,
                 }),
               )
-              .timeout(const Duration(seconds: 20));
+              .timeout(const Duration(seconds: 120));
           if (fcmResp.statusCode >= 200 && fcmResp.statusCode < 300) {
             final parsed = jsonDecode(fcmResp.body) as Map<String, dynamic>;
             fcmSent = (parsed['sentCount'] as num?)?.toInt() ?? 0;
+            fcmFailed = (parsed['failedCount'] as num?)?.toInt() ?? 0;
+            fcmRemoved = (parsed['removedDeadTokens'] as num?)?.toInt() ?? 0;
+          } else {
+            fcmError = 'servidor respondeu ${fcmResp.statusCode}';
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        fcmError = e is TimeoutException ? 'o servidor demorou; o envio continua por lá' : '$e';
+      }
 
       if (!mounted) return;
       setState(() => _isSending = false);
@@ -346,7 +356,7 @@ class _MasterPromoStudioViewState extends State<MasterPromoStudioView>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '🚀 Campanha disparada para ${_audience.label}! (Push FCM entregues: $fcmSent | Tempo real ativo no PC/App)',
+            '🚀 Campanha disparada para ${_audience.label}! Push entregues: $fcmSent${fcmFailed > 0 ? ' • falhas: $fcmFailed' : ''}${fcmRemoved > 0 ? ' • aparelhos antigos removidos: $fcmRemoved' : ''}${fcmError != null ? ' • push: $fcmError' : ''}',
           ),
           backgroundColor: const Color(0xFF10B981),
           duration: const Duration(seconds: 5),
