@@ -589,7 +589,7 @@ Arquitetura completa em 3 pilares para que o Administrador da Empresa tenha cont
 
 ### 13.4. Publicação do app (produção)
 - **dev_test é PRODUÇÃO.** O app `taos-crm` no Easypanel compila do GitHub `heitorklaus/pro123`, branch `dev_test` → https://sistema.taoscrm.com.br.
-- **Fluxo:** commit em `dev_last` → `git push origin dev_last` → `git push origin dev_last:dev_test` → Easypanel › taos-crm › Implantar.
+- **Fluxo:** trabalhe na branch `dev_origin` → commit → `git push origin dev_origin` → `git push origin dev_origin:dev_test` (dev_test = produção) → Easypanel › taos-crm › Implantar. A `dev_last` não é mais usada.
 - **Regras do Firestore:** `firebase deploy --only firestore:rules --project mavis-crm-80885` (o `--project` é obrigatório).
 - **Monitoramento:** `python services/monitoring_microservice/tool/build_easypanel.py` → colar o Dockerfile gerado em Easypanel › taos-monitoring › Fonte → Guardar → Implantar.
 
