@@ -921,7 +921,7 @@ class _LoginPageState extends State<LoginPage>
         Center(
           child: _buildBrandLogo(isDarkBackground: false),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 12),
 
           // Título e Subtítulo do Card
           Text(
@@ -1387,7 +1387,7 @@ class _LoginPageState extends State<LoginPage>
             ),
           ],
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 38),
+        padding: const EdgeInsets.fromLTRB(36, 20, 36, 22),
         child: cardContent,
       );
     }
@@ -1409,7 +1409,7 @@ class _LoginPageState extends State<LoginPage>
           ),
         ],
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 30),
+      padding: const EdgeInsets.fromLTRB(28, 18, 28, 20),
       child: cardContent,
     );
   }
