@@ -66,6 +66,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Use o Face ID para entrar no TAOS CRM sem digitar a senha.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>O Mavis CRM precisa acessar a câmera para capturar fotos de contas de energia, produtos e documentos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

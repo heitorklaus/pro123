@@ -163,6 +163,17 @@ service cloud.firestore {
       allow write: if isSuperAdminUser();
     }
 
+    // Login por rosto (taos-passkey): só o servidor lê e grava.
+    match /auth_passkeys/{id} {
+      allow read, write: if false;
+    }
+    match /auth_devices/{id} {
+      allow read, write: if false;
+    }
+    match /auth_challenges/{id} {
+      allow read, write: if false;
+    }
+
     // Regras Padrão para Coleções Gerais do CRM (Leads, Clientes, Tarefas, etc.)
     // As coleções de monitoramento ficam fora: no Firestore, qualquer regra que
     // libera vence, então a regra geral anularia as restrições acima.
@@ -171,7 +182,8 @@ service cloud.firestore {
         !(collection in ['monitoring_credentials', 'monitoring_accounts', 'monitoring_plants',
           'monitoring_alerts', 'monitoring_alert_batches', 'monitoring_alert_runs',
           'nfse_requests', 'nfse_cert_uploads', 'nfse_invoices', 'nfse_certificates',
-          'nfse_counters', 'system_secrets', 'nfse_city_config', 'nfse_settings']);
+          'nfse_counters', 'system_secrets', 'nfse_city_config', 'nfse_settings',
+          'auth_passkeys', 'auth_devices', 'auth_challenges']);
     }
   }
 }

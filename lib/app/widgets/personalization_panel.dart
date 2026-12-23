@@ -1,8 +1,10 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_background.dart';
 import '../theme/app_theme.dart';
+import 'face_login_dialogs.dart';
 
 /// Painel "Personalizar" (botão de paleta no topo): tema Escuro/Claro,
 /// efeito do fundo, cores e tipo do degradê, intensidade e destaque.
@@ -184,6 +186,21 @@ class _PanelBody extends StatelessWidget {
                         onPressed: () => Navigator.of(context).pop(),
                       ),
                     ],
+                  ),
+                  label('ACESSO'),
+                  _Chip(
+                    label: 'Login por rosto (sem senha)',
+                    icon: Icons.face_retouching_natural_rounded,
+                    selected: false,
+                    idle: chipIdle,
+                    isDarkUi: isDark,
+                    onTap: () {
+                      final uid = FirebaseAuth.instance.currentUser?.uid;
+                      if (uid == null) return;
+                      final nav = Navigator.of(context, rootNavigator: true);
+                      nav.pop();
+                      FaceLoginManageDialog.show(nav.context, uid);
+                    },
                   ),
                   label('TEMA'),
                   Row(

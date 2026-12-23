@@ -13,6 +13,7 @@ import '../../../settings/data/services/settings_service.dart';
 import '../../../settings/data/services/system_settings_service.dart';
 import '../../../settings/domain/models/global_system_config.dart';
 import '../../../subscription/data/services/subscription_service.dart';
+import '../../data/face_login/face_login_service.dart';
 import '../../data/repositories/auth_repository.dart';
 import 'login_store.dart';
 import '../widgets/holographic_crm_showcase.dart';
@@ -36,6 +37,11 @@ class _LoginPageState extends State<LoginPage>
   bool _isDevToolsExpanded = false;
   bool _isQuickLoading = false;
 
+  // Login por rosto (passkey na web / biometria no app)
+  bool _faceLoginAvailable = false;
+  bool _isFaceLoading = false;
+  String? _faceEmail;
+
   @override
   void initState() {
     super.initState();
@@ -50,6 +56,85 @@ class _LoginPageState extends State<LoginPage>
     if (!kIsWeb) {
       _tunnelController.repeat();
     }
+    _checkFaceLogin();
+  }
+
+  Future<void> _checkFaceLogin() async {
+    final ok = await FaceLoginService.canLoginHere();
+    final email = await FaceLoginService.enrolledEmailHere();
+    if (!mounted) return;
+    setState(() {
+      _faceLoginAvailable = ok;
+      _faceEmail = (email ?? '').isEmpty ? null : email;
+    });
+  }
+
+  Future<void> _handleFaceLogin() async {
+    if (_isFaceLoading) return;
+    setState(() => _isFaceLoading = true);
+    try {
+      final token = await FaceLoginService.obtainLoginToken();
+      await AuthRepository().loginWithCustomToken(token);
+      if (mounted) Modular.to.navigate('/dashboard/');
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFFEF4444),
+          content: Text(e.toString().replaceAll('Exception: ', '')),
+        ),
+      );
+      _checkFaceLogin();
+    } finally {
+      if (mounted) setState(() => _isFaceLoading = false);
+    }
+  }
+
+  Widget _buildFaceLoginButton() {
+    final busy = _isFaceLoading ||
+        controller.isLoading ||
+        controller.isGoogleLoading ||
+        _isQuickLoading;
+    return SizedBox(
+      height: 48,
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          backgroundColor: const Color(0xFFEFF6FF),
+          side: const BorderSide(color: Color(0xFF93C5FD), width: 1.2),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        onPressed: busy ? null : _handleFaceLogin,
+        child: _isFaceLoading
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                    color: Color(0xFF2563EB), strokeWidth: 2.2),
+              )
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.face_retouching_natural_rounded,
+                      color: Color(0xFF2563EB), size: 22),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      _faceEmail == null
+                          ? 'Entrar com rosto'
+                          : 'Entrar com rosto • $_faceEmail',
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF1E3A8A),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
   }
 
   @override
@@ -1172,6 +1257,10 @@ class _LoginPageState extends State<LoginPage>
               ),
             ),
           ),
+          if (_faceLoginAvailable) ...[
+            const SizedBox(height: 12),
+            _buildFaceLoginButton(),
+          ],
           const SizedBox(height: 24),
 
           // Rodapé do Card: "Ainda não tem uma conta? Criar conta grátis"

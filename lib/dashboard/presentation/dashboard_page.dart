@@ -16,6 +16,7 @@ import '../../app/theme/app_background.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/feature_guided_tour.dart';
 import '../../app/widgets/module_screen_tips_catalog.dart';
+import '../../app/widgets/face_login_dialogs.dart';
 import '../../app/widgets/personalization_panel.dart';
 import '../../app/widgets/top_shortcuts.dart';
 import '../../app/widgets/taos_logo.dart';
@@ -246,6 +247,9 @@ class _DashboardPageState extends State<DashboardPage> {
         if (user != null) {
           AppBackgroundController.loadForUser(user.uid);
           TopShortcutsController.loadForUser(user.uid);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) FaceLoginOfferDialog.maybeShow(context, user.uid);
+          });
         }
 
         // Desativado em 20/12/2026: evitava recompilar dezenas de PDFs antigos ao abrir o painel.

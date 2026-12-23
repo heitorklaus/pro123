@@ -296,6 +296,38 @@ class AuthRepository {
     }
   }
 
+  /// Login por rosto: entra com o "custom token" devolvido pelo taos-passkey
+  /// e faz as mesmas checagens do login com senha.
+  Future<UserModel> loginWithCustomToken(String token) async {
+    try {
+      final credential = await _firebaseAuth.signInWithCustomToken(token);
+      final String uid = credential.user!.uid;
+      await credential.user?.getIdToken(true);
+      await _firestore.disableNetwork();
+      await _firestore.enableNetwork();
+
+      final doc = await _getUserDocWithAuthRetry(uid);
+      if (!doc.exists || doc.data() == null) {
+        await _firebaseAuth.signOut();
+        throw Exception('Perfil do usuário não encontrado no Firestore.');
+      }
+      final UserModel user = UserModel.fromMap(doc.data()!, uid);
+      if (!user.isActive) {
+        await _firebaseAuth.signOut();
+        throw Exception(
+            'Sua conta está inativa ou bloqueada. Entre em contato com o suporte.');
+      }
+      try {
+        await _usersRef.doc(uid).update({
+          'lastLoginAt': FieldValue.serverTimestamp(),
+        });
+      } catch (_) {}
+      return user;
+    } on FirebaseAuthException catch (e) {
+      throw Exception(_mapFirebaseAuthError(e.code));
+    }
+  }
+
   Future<DocumentSnapshot<Map<String, dynamic>>> _getUserDocWithAuthRetry(
     String uid,
   ) async {
