@@ -40,6 +40,29 @@ class FaceLoginService {
 
   // ───────────────────────── disponibilidade ─────────────────────────
 
+  static bool? _online;
+  static DateTime? _onlineCheckedAt;
+
+  /// O servidor taos-passkey está no ar? (guarda o resultado por 2 minutos)
+  static Future<bool> isServiceOnline() async {
+    final now = DateTime.now();
+    if (_online != null &&
+        _onlineCheckedAt != null &&
+        now.difference(_onlineCheckedAt!) < const Duration(minutes: 2)) {
+      return _online!;
+    }
+    try {
+      final r = await http
+          .get(Uri.parse('$apiUrl/health'))
+          .timeout(const Duration(seconds: 6));
+      _online = r.statusCode == 200 && r.body.contains('taos-passkey');
+    } catch (_) {
+      _online = false;
+    }
+    _onlineCheckedAt = now;
+    return _online!;
+  }
+
   /// O aparelho tem rosto / digital / Windows Hello para usar?
   static Future<bool> isSupportedHere() async {
     if (_isWeb) return WebAuthnBridge.isAvailable();
@@ -55,6 +78,7 @@ class FaceLoginService {
   /// No app, só se este aparelho já foi ativado.
   static Future<bool> canLoginHere() async {
     if (!await isSupportedHere()) return false;
+    if (!await isServiceOnline()) return false;
     if (_isWeb) return true;
     return (await _secure.read(key: _kDeviceId)) != null;
   }
@@ -81,6 +105,7 @@ class FaceLoginService {
   static Future<bool> shouldOfferEnroll(String uid) async {
     if (!await isSupportedHere()) return false;
     if (await isEnrolledHere(uid)) return false;
+    if (!await isServiceOnline()) return false;
     final prefs = await SharedPreferences.getInstance();
     return !(prefs.getStringList(_kDismissed) ?? const []).contains(uid);
   }
@@ -254,10 +279,24 @@ class FaceLoginService {
     }
   }
 
+  static const _offlineMsg =
+      'O serviço de login por rosto está fora do ar. Entre com a senha por enquanto.';
+
+  static Future<http.Response> _send(
+      Future<http.Response> Function() call) async {
+    try {
+      return await call();
+    } catch (_) {
+      _online = false;
+      _onlineCheckedAt = DateTime.now();
+      throw FaceLoginHttpError(0, _offlineMsg);
+    }
+  }
+
   static Future<Map<String, dynamic>> _post(
       String path, Map<String, dynamic> body,
       {String? idToken}) async {
-    final r = await http
+    final r = await _send(() => http
         .post(
           Uri.parse('$apiUrl$path'),
           headers: {
@@ -266,16 +305,16 @@ class FaceLoginService {
           },
           body: jsonEncode(body),
         )
-        .timeout(const Duration(seconds: 25));
+        .timeout(const Duration(seconds: 25)));
     return _decode(r);
   }
 
   static Future<Map<String, dynamic>> _get(String path,
       {String? idToken}) async {
-    final r = await http.get(
-      Uri.parse('$apiUrl$path'),
-      headers: {if (idToken != null) 'Authorization': 'Bearer $idToken'},
-    ).timeout(const Duration(seconds: 25));
+    final r = await _send(() => http.get(
+          Uri.parse('$apiUrl$path'),
+          headers: {if (idToken != null) 'Authorization': 'Bearer $idToken'},
+        ).timeout(const Duration(seconds: 25)));
     return _decode(r);
   }
 
@@ -287,6 +326,9 @@ class FaceLoginService {
       data = {};
     }
     if (r.statusCode >= 200 && r.statusCode < 300) return data;
+    if (r.statusCode == 404 && data['error'] == null) {
+      throw FaceLoginHttpError(404, _offlineMsg);
+    }
     throw FaceLoginHttpError(
       r.statusCode,
       (data['error'] as String?) ??
