@@ -32,8 +32,8 @@ class _ProjectWizardPageState extends State<ProjectWizardPage> {
   int _step = 0;
   int _rev = 0; // força os campos a reler os valores depois da IA
   bool _saving = false;
-  final Map<String, bool> _reading = {};
-  final Map<String, String> _imported = {};
+  bool _importing = false;
+  final List<({String name, String kind, String status})> _imported = [];
   final List<({String kind, String name, Uint8List bytes})> _pendingUploads = [];
   bool _specsFromDatasheet = false;
 
@@ -93,50 +93,75 @@ class _ProjectWizardPageState extends State<ProjectWizardPage> {
     }
   }
 
-  Future<void> _importWithAi(String kind) async {
-    final files = await FileUploadGuard.pickValidatedFiles(context);
+  /// Recebe todos os arquivos de uma vez; a IA descobre o que é cada um e preenche o projeto.
+  Future<void> _importAll() async {
+    final files = await FileUploadGuard.pickValidatedFiles(context, allowMultiple: true);
     if (files.isEmpty || !mounted) return;
-    final f = files.first;
-    setState(() => _reading[kind] = true);
-    try {
-      Map<String, dynamic> data;
-      switch (kind) {
-        case 'documento':
-          data = await HomologationAiService.readHolderDocument(f.bytes, f.extension);
-          break;
-        case 'fatura':
-          data = await HomologationAiService.readEnergyBill(f.bytes, f.extension);
-          break;
-        default:
-          data = await HomologationAiService.readKitQuote(f.bytes, f.extension);
+    setState(() {
+      _importing = true;
+      for (final f in files) {
+        _imported.add((name: f.name, kind: '', status: 'Identificando…'));
       }
-      if (data.remove('_specsFromDatasheet') == true) _specsFromDatasheet = true;
-      // Não apaga o que já foi preenchido por outro documento com valor vazio
-      data.removeWhere((k, v) => v is String && v.trim().isEmpty);
-      if (kind == 'fatura' && _p.holderName.isNotEmpty) {
-        data.remove('holderName');
-        data.remove('holderType');
-        if (_p.holderDocument.isNotEmpty) data.remove('holderDocument');
-      }
-      if (kind == 'documento') {
-        // endereço do documento só entra se a fatura ainda não trouxe
-        for (final k in ['street', 'number', 'neighborhood', 'city', 'state', 'zipCode']) {
-          if (_p.toMap()[k].toString().isNotEmpty && !(k == 'state' && _p.state == 'MT' && _p.city.isEmpty)) data.remove(k);
-        }
-      }
-      setState(() {
-        _p = _p.merge(data);
-        _rev++;
-        _imported[kind] = f.name;
-        _pendingUploads.add((kind: kind == 'cotacao' ? 'cotacao' : kind, name: f.name, bytes: f.bytes));
-      });
-      if (kind == 'fatura' && _p.latitude == null) await _findCoordinates(silent: true);
-      if (mounted) snack(context, 'Pronto! ${data.length} campos preenchidos. Confira nas próximas etapas.');
-    } catch (e) {
-      if (mounted) snack(context, '$e'.replaceAll('Exception: ', ''), error: true);
-    } finally {
-      if (mounted) setState(() => _reading[kind] = false);
+    });
+    final start = _imported.length - files.length;
+    void mark(int i, String kind, String status) {
+      if (!mounted) return;
+      setState(() => _imported[start + i] = (name: files[i].name, kind: kind, status: status));
     }
+
+    // 1) identifica todos os arquivos
+    final kinds = List<String>.filled(files.length, 'outro');
+    await Future.wait([
+      for (var i = 0; i < files.length; i++)
+        HomologationAiService.classify(files[i].bytes, files[i].extension).then((k) {
+          kinds[i] = k;
+          mark(i, k, 'Lendo…');
+        }).catchError((_) {
+          mark(i, 'outro', 'Lendo…');
+        }),
+    ]);
+
+    // 2) lê na ordem: documento, fatura, cotação (um não apaga o outro)
+    const order = ['documento', 'fatura', 'cotacao', 'imovel', 'outro'];
+    final idx = List.generate(files.length, (i) => i)..sort((x, y) => order.indexOf(kinds[x]).compareTo(order.indexOf(kinds[y])));
+    var filled = 0;
+    for (final i in idx) {
+      final f = files[i];
+      final kind = kinds[i];
+      try {
+        Map<String, dynamic> data = {};
+        if (kind == 'documento') data = await HomologationAiService.readHolderDocument(f.bytes, f.extension);
+        if (kind == 'fatura') data = await HomologationAiService.readEnergyBill(f.bytes, f.extension);
+        if (kind == 'cotacao') data = await HomologationAiService.readKitQuote(f.bytes, f.extension);
+        if (data.remove('_specsFromDatasheet') == true) _specsFromDatasheet = true;
+        data.removeWhere((k, v) => v == null || (v is String && v.trim().isEmpty));
+        if (kind == 'fatura' && _p.holderName.isNotEmpty) {
+          data.remove('holderName');
+          data.remove('holderType');
+          if (_p.holderDocument.isNotEmpty) data.remove('holderDocument');
+        }
+        if (kind == 'documento') {
+          for (final k in ['street', 'number', 'neighborhood', 'city', 'state', 'zipCode']) {
+            if ('${_p.toMap()[k] ?? ''}'.isNotEmpty) data.remove(k);
+          }
+        }
+        filled += data.length;
+        if (!mounted) return;
+        setState(() {
+          _p = _p.merge(data);
+          _rev++;
+          _pendingUploads.add((kind: kind, name: f.name, bytes: f.bytes));
+        });
+        mark(i, kind, data.isEmpty ? 'Anexado' : '${data.length} campos preenchidos');
+      } catch (e) {
+        _pendingUploads.add((kind: kind, name: f.name, bytes: f.bytes));
+        mark(i, kind, 'Anexado (a IA não conseguiu ler)');
+      }
+    }
+    if (_p.latitude == null && (_p.zipCode.isNotEmpty || _p.city.isNotEmpty)) await _findCoordinates(silent: true);
+    if (!mounted) return;
+    setState(() => _importing = false);
+    snack(context, filled > 0 ? 'Prontinho! $filled campos preenchidos. Confira nas próximas etapas.' : 'Arquivos anexados.');
   }
 
   Future<void> _findCoordinates({bool silent = false}) async {
@@ -280,61 +305,69 @@ class _ProjectWizardPageState extends State<ProjectWizardPage> {
 
   // ───────────────────────── Etapas
 
-  Widget _importCard(String kind, IconData icon, String title, String fills) {
+  Widget _stepImport() {
     final p = MonPalette(context);
-    final reading = _reading[kind] == true;
-    final done = _imported[kind];
-    return SizedBox(
-      width: 300,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 720),
       child: HomologCard(
+        padding: const EdgeInsets.all(24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-              child: Icon(icon, color: AppColors.primary),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
+              child: const Icon(Icons.auto_awesome_rounded, color: AppColors.primary, size: 26),
             ),
-            const SizedBox(width: 10),
-            Expanded(child: Text(title, style: AppTheme.font(fontSize: 15, fontWeight: FontWeight.w700, color: p.text))),
-            if (done != null) const Icon(Icons.check_circle_rounded, color: AppColors.success),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text('Deixe que a gente preenche para você',
+                  style: AppTheme.font(fontSize: 18, fontWeight: FontWeight.w800, color: p.text)),
+            ),
           ]),
+          const SizedBox(height: 14),
+          Text(
+            'Para agilizar, mande de uma vez todos os arquivos que você tiver do cliente. '
+            'A IA descobre o que é cada um e deixa o formulário prontinho, é só conferir.',
+            style: AppTheme.font(fontSize: 14, color: p.text),
+          ),
           const SizedBox(height: 10),
-          Text(fills, style: AppTheme.font(fontSize: 12, color: p.textSec)),
-          const SizedBox(height: 12),
+          Text('Pode mandar: RG ou CNH (ou cartão CNPJ), fatura de energia, cotação ou pedido do kit, '
+              'datasheets e comprovante do imóvel. PDF ou foto legível.',
+              style: AppTheme.font(fontSize: 12, color: p.textSec)),
+          const SizedBox(height: 18),
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: reading || _readOnly ? null : () => _importWithAi(kind),
-              icon: reading
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Icon(Icons.auto_awesome_rounded, size: 18),
-              label: Text(reading ? 'Lendo com IA…' : (done != null ? 'Trocar arquivo' : 'Enviar e ler com IA')),
+              style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+              onPressed: _importing || _readOnly ? null : _importAll,
+              icon: _importing
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.upload_file_rounded),
+              label: Text(_importing ? 'Lendo os arquivos…' : (_imported.isEmpty ? 'Importar arquivos' : 'Importar mais arquivos')),
             ),
           ),
-          if (done != null) ...[
-            const SizedBox(height: 6),
-            Text(done, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.font(fontSize: 11, color: p.muted)),
+          if (_imported.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            for (final f in _imported)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  f.status.endsWith('…') ? Icons.hourglass_top_rounded : Icons.check_circle_rounded,
+                  color: f.status.endsWith('…') ? AppColors.info : AppColors.success,
+                ),
+                title: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text([
+                  if (f.kind.isNotEmpty) HomologationFile.kindLabels[f.kind] ?? f.kind,
+                  f.status,
+                ].join(' • ')),
+              ),
           ],
+          const SizedBox(height: 12),
+          Text('Não tem os arquivos agora? Clique em "Próximo" e digite.', style: AppTheme.font(fontSize: 12, color: p.muted)),
         ]),
       ),
     );
-  }
-
-  Widget _stepImport() {
-    final p = MonPalette(context);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Mande os 3 arquivos e a IA preenche o projeto.', style: AppTheme.font(fontSize: 16, fontWeight: FontWeight.w700, color: p.text)),
-      const SizedBox(height: 4),
-      Text('PDF ou foto legível. Depois é só conferir as etapas e enviar.', style: AppTheme.font(fontSize: 13, color: p.textSec)),
-      const SizedBox(height: 16),
-      _wrap([
-        _importCard('documento', Icons.badge_rounded, 'RG, CNH ou CNPJ', 'Preenche nome, CPF/CNPJ, RG e o representante legal.'),
-        _importCard('fatura', Icons.receipt_long_rounded, 'Fatura de energia', 'Preenche UC, endereço, distribuidora, classe e tipo de ligação.'),
-        _importCard('cotacao', Icons.solar_power_rounded, 'Cotação do kit', 'Preenche módulos, inversor, quantidades e dados elétricos.'),
-      ]),
-      const SizedBox(height: 16),
-      Text('Os arquivos ficam anexados no projeto para o engenheiro.', style: AppTheme.font(fontSize: 12, color: p.muted)),
-    ]);
   }
 
   Widget _stepHolder() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

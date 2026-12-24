@@ -85,6 +85,20 @@ class HomologationAiService {
 
   // ───────────────────────── RG / CNH / Cartão CNPJ / Contrato social
 
+  /// Descobre o que é o arquivo: 'documento' (RG/CNH/CNPJ/contrato social), 'fatura',
+  /// 'cotacao' (orçamento/pedido/datasheet do kit), 'imovel' (escritura, contrato, IPTU) ou 'outro'.
+  static Future<String> classify(Uint8List bytes, String ext) async {
+    const prompt = 'Classifique este arquivo de um projeto de energia solar. Responda JSON {"tipo": X} onde X é um de: '
+        '"documento" (RG, CNH, CIN, CPF, cartão CNPJ ou contrato social), '
+        '"fatura" (conta de energia elétrica), '
+        '"cotacao" (orçamento, pedido, proposta ou nota do kit solar, datasheet de módulo ou inversor), '
+        '"imovel" (escritura, matrícula, contrato de compra/aluguel, IPTU, CCIR, ITR), '
+        '"outro".';
+    final j = await _ask(bytes, ext, prompt, 'homolog_classify');
+    final t = (j['tipo'] ?? '').toString().toLowerCase().trim();
+    return const ['documento', 'fatura', 'cotacao', 'imovel'].contains(t) ? t : 'outro';
+  }
+
   static Future<Map<String, dynamic>> readHolderDocument(Uint8List bytes, String ext) async {
     const prompt = '''
 Você lê documentos brasileiros de identificação: RG, CNH, CIN (nova identidade), cartão CNPJ ou contrato social.
