@@ -253,7 +253,17 @@ class _RoofScansViewState extends State<RoofScansView> {
       final scan = RoofScanRepository.newScan(
         widget.currentUser,
         source: RoofScanRepository.sourceFromAr(result),
-      ).copyWith(faces: RoofScanRepository.facesFromAr(result));
+      ).copyWith(
+        faces: RoofScanRepository.facesFromAr(result),
+        notes: _approxNote(result),
+      );
+      if (result.approxPoints > 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          backgroundColor: Colors.orange.shade800,
+          content: Text(
+              '${result.approxPoints} canto(s) com medida aproximada. Confira as medidas no editor.'),
+        ));
+      }
       await _openEditor(scan);
     } on PlatformException catch (e) {
       if (!mounted) return;
@@ -261,6 +271,18 @@ class _RoofScansViewState extends State<RoofScansView> {
         SnackBar(content: Text(e.message ?? 'Falha no escaneamento.')),
       );
     }
+  }
+
+  /// Avisa nas observações quais águas têm cantos sem leitura da superfície.
+  static String _approxNote(RoofArScanResult r) {
+    if (r.approxPoints == 0) return '';
+    final parts = <String>[];
+    for (var i = 0; i < r.faces.length; i++) {
+      final n = r.faces[i].approxPoints;
+      if (n > 0) parts.add('Água ${i + 1}: $n');
+    }
+    return 'Medida aproximada (sem leitura da superfície) — confira: '
+        '${parts.join(', ')}.';
   }
 
   Future<void> _newManual() =>

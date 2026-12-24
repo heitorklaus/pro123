@@ -29,6 +29,7 @@ import com.google.ar.core.Frame
 import com.google.ar.core.HitResult
 import com.google.ar.core.Plane
 import com.google.ar.core.Point
+import com.google.ar.core.Pose
 import com.google.ar.core.Session
 import com.google.ar.core.TrackingFailureReason
 import com.google.ar.core.TrackingState
@@ -67,6 +68,12 @@ class RoofScanActivity : Activity(), GLSurfaceView.Renderer {
     private val closedFaces = mutableListOf<MutableList<Anchor>>()
     private val currentFace = mutableListOf<Anchor>()
     private var addRequested = false
+    /** Cantos marcados sem leitura de superfície (distância aproximada). */
+    private val approxAnchors = mutableSetOf<Anchor>()
+    private var lastGoodDistance: Float? = null
+
+    /** Onde o próximo canto vai cair; [approx] = sem leitura da superfície. */
+    private class Aim(val point: FloatArray, val approx: Boolean)
 
     private val viewMatrix = FloatArray(16)
     private val projMatrix = FloatArray(16)
@@ -245,7 +252,9 @@ class RoofScanActivity : Activity(), GLSurfaceView.Renderer {
 
     private fun undo() {
         if (currentFace.isNotEmpty()) {
-            currentFace.removeAt(currentFace.size - 1).detach()
+            val a = currentFace.removeAt(currentFace.size - 1)
+            approxAnchors.remove(a)
+            a.detach()
         } else if (closedFaces.isNotEmpty()) {
             // Reabre a última água fechada para continuar editando.
             currentFace.addAll(closedFaces.removeAt(closedFaces.size - 1))
@@ -275,12 +284,14 @@ class RoofScanActivity : Activity(), GLSurfaceView.Renderer {
                 val t = a.pose.translation
                 pts.put(JSONArray().put(t[0].toDouble()).put(t[1].toDouble()).put(t[2].toDouble()))
             }
-            faces.put(JSONObject().put("points", pts))
+            faces.put(JSONObject().put("points", pts).put("approx", face.count { it in approxAnchors }))
         }
+        val approxTotal = closedFaces.sumOf { face -> face.count { it in approxAnchors } }
         val json = JSONObject()
             .put("platform", "arcore")
             .put("lidar", false)
             .put("depth", session?.config?.depthMode == Config.DepthMode.AUTOMATIC)
+            .put("approxPoints", approxTotal)
             .put("faces", faces)
             .toString()
         runOnUiThread {
@@ -331,17 +342,74 @@ class RoofScanActivity : Activity(), GLSurfaceView.Renderer {
         camera.getProjectionMatrix(projMatrix, 0, 0.05f, 100f)
         Matrix.multiplyMM(viewProj, 0, projMatrix, 0, viewMatrix, 0)
 
-        val hit = pickHit(frame, viewWidth / 2f, viewHeight / 2f)
+        val aim = centerAim(frame, camera)
         if (addRequested) {
             addRequested = false
-            if (hit != null) {
-                currentFace.add(hit.createAnchor())
-            } else {
-                setStatus("A mira não achou a superfície. Aponte para o telhado a menos de 5 m.")
-            }
+            val anchor = s.createAnchor(Pose.makeTranslation(aim.point[0], aim.point[1], aim.point[2]))
+            currentFace.add(anchor)
+            if (aim.approx) approxAnchors.add(anchor)
         }
 
-        overlay.post { overlay.update(buildSnapshot(s, camera, hit)) }
+        overlay.post { overlay.update(buildSnapshot(s, camera, aim)) }
+    }
+
+    /**
+     * Marcação livre: sempre devolve um ponto. Ordem: profundidade/planos do
+     * ARCore, depois o plano da água atual (a partir do 3º canto) e, por último,
+     * a última distância lida, marcada como aproximada (mira laranja).
+     */
+    private fun centerAim(frame: Frame, camera: Camera): Aim {
+        val pose = camera.displayOrientedPose
+        val origin = pose.translation
+        val z = pose.zAxis
+        val dir = floatArrayOf(-z[0], -z[1], -z[2])
+
+        pickHit(frame, viewWidth / 2f, viewHeight / 2f)?.let { hit ->
+            val p = hit.hitPose.translation
+            lastGoodDistance = dist(p, origin).toFloat()
+            return Aim(p, false)
+        }
+        facePlaneHit(origin, dir)?.let { p ->
+            if (dist(p, origin) <= MAX_PLANE_DISTANCE) {
+                lastGoodDistance = dist(p, origin).toFloat()
+                return Aim(p, false)
+            }
+        }
+        val d = lastGoodDistance ?: DEFAULT_APPROX_DISTANCE
+        return Aim(floatArrayOf(origin[0] + dir[0] * d, origin[1] + dir[1] * d, origin[2] + dir[2] * d), true)
+    }
+
+    /** Cruza a mira com o plano dos cantos já marcados na água atual (3 ou mais). */
+    private fun facePlaneHit(origin: FloatArray, dir: FloatArray): FloatArray? {
+        val pts = currentFace.map { anchorPos(it) }
+        if (pts.size < 3) return null
+        var nx = 0.0
+        var ny = 0.0
+        var nz = 0.0
+        var cx = 0.0
+        var cy = 0.0
+        var cz = 0.0
+        for (i in pts.indices) {
+            val a = pts[i]
+            val b = pts[(i + 1) % pts.size]
+            nx += (a[1] - b[1]).toDouble() * (a[2] + b[2])
+            ny += (a[2] - b[2]).toDouble() * (a[0] + b[0])
+            nz += (a[0] - b[0]).toDouble() * (a[1] + b[1])
+            cx += a[0]; cy += a[1]; cz += a[2]
+        }
+        val len = sqrt(nx * nx + ny * ny + nz * nz)
+        if (len < 1e-4) return null
+        nx /= len; ny /= len; nz /= len
+        cx /= pts.size; cy /= pts.size; cz /= pts.size
+        val denom = nx * dir[0] + ny * dir[1] + nz * dir[2]
+        if (abs(denom) < 1e-3) return null
+        val t = (nx * (cx - origin[0]) + ny * (cy - origin[1]) + nz * (cz - origin[2])) / denom
+        if (t <= 0) return null
+        return floatArrayOf(
+            (origin[0] + dir[0] * t).toFloat(),
+            (origin[1] + dir[1] * t).toFloat(),
+            (origin[2] + dir[2] * t).toFloat(),
+        )
     }
 
     /**
@@ -387,7 +455,7 @@ class RoofScanActivity : Activity(), GLSurfaceView.Renderer {
 
     private fun anchorPos(a: Anchor): FloatArray = a.pose.translation
 
-    private fun buildSnapshot(s: Session, camera: Camera, hit: HitResult?): OverlaySnapshot {
+    private fun buildSnapshot(s: Session, camera: Camera, aim: Aim): OverlaySnapshot {
         // Planos reconhecidos (chão, laje, platibanda): preenchidos em azul.
         val planes = mutableListOf<OverlayPolygon>()
         for (plane in s.getAllTrackables(Plane::class.java)) {
@@ -420,7 +488,7 @@ class RoofScanActivity : Activity(), GLSurfaceView.Renderer {
             OverlayPolygon(world.mapNotNull { project(it[0], it[1], it[2]) }, polygonArea3d(world), "Água ${index + 1}")
         }
 
-        val reticleWorld = hit?.hitPose?.translation
+        val reticleWorld = aim.point
         val currentWorld = currentFace.map { anchorPos(it) }
         val currentScreen = currentWorld.map { project(it[0], it[1], it[2]) }
         val segLabels = mutableListOf<Pair<FloatArray, String>>()
@@ -432,22 +500,23 @@ class RoofScanActivity : Activity(), GLSurfaceView.Renderer {
             }
         }
         var liveLength: String? = null
-        if (reticleWorld != null && currentWorld.isNotEmpty()) {
+        if (currentWorld.isNotEmpty()) {
             liveLength = meters(dist(currentWorld.last(), reticleWorld))
         }
         // Prévia da água em andamento, fechando pela mira.
         var previewArea: Double? = null
         if (currentWorld.size >= 2) {
-            val pts = if (reticleWorld != null) currentWorld + listOf(reticleWorld) else currentWorld
-            if (pts.size >= 3) previewArea = polygonArea3d(pts)
+            previewArea = polygonArea3d(currentWorld + listOf(reticleWorld))
         }
 
         val status = when {
-            hit == null -> "Aponte a mira para a água do telhado (até 5 m)."
-            currentWorld.isEmpty() && closedFaces.isEmpty() -> "Mire num canto da água e toque em + Marcar canto."
+            currentWorld.isEmpty() && closedFaces.isEmpty() ->
+                if (aim.approx) "Mira laranja: sem leitura da telha, o ponto fica aproximado. Chegue a até 5 m."
+                else "Mire num canto da água e toque em + Marcar canto."
             currentWorld.isEmpty() -> "${closedFaces.size} água(s) prontas. Marque o 1º canto da próxima."
             else -> "Água ${closedFaces.size + 1}: ${currentWorld.size} canto(s)" +
-                (previewArea?.let { " • ${area(it)}" } ?: "")
+                (previewArea?.let { " • ${area(it)}" } ?: "") +
+                (if (aim.approx) " • mira aproximada" else "")
         }
         setStatus(status)
 
@@ -457,8 +526,9 @@ class RoofScanActivity : Activity(), GLSurfaceView.Renderer {
             current = currentScreen,
             segmentLabels = segLabels,
             reticle = floatArrayOf(viewWidth / 2f, viewHeight / 2f),
-            reticleHasHit = hit != null,
-            reticleScreenPoint = reticleWorld?.let { project(it[0], it[1], it[2]) },
+            reticleHasHit = !aim.approx,
+            reticleApprox = aim.approx,
+            reticleScreenPoint = project(reticleWorld[0], reticleWorld[1], reticleWorld[2]),
             liveLength = liveLength,
             previewArea = previewArea?.let { area(it) },
             areaFormatter = { area(it) },
@@ -469,7 +539,12 @@ class RoofScanActivity : Activity(), GLSurfaceView.Renderer {
         const val EXTRA_RESULT = "roof_scan_result"
         const val EXTRA_ERROR = "roof_scan_error"
         private const val CAMERA_REQUEST = 7310
-        private const val MAX_DISTANCE = 8f
+        /** Alcance confiável da profundidade do ARCore. */
+        private const val MAX_DISTANCE = 5f
+        /** O plano da água atual pode ser estendido um pouco além disso. */
+        private const val MAX_PLANE_DISTANCE = 8.0
+        /** Distância do ponto aproximado quando nada foi lido ainda. */
+        private const val DEFAULT_APPROX_DISTANCE = 3f
 
         fun dist(a: FloatArray, b: FloatArray): Double {
             val dx = (a[0] - b[0]).toDouble()

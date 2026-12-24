@@ -17,6 +17,8 @@ struct OverlaySnapshot {
     let segmentLabels: [OverlayLabel]
     let reticle: CGPoint
     let reticleHasHit: Bool
+    /// Ponto sem leitura de superfície: vai na distância aproximada (laranja).
+    let reticleApprox: Bool
     let reticleScreenPoint: CGPoint?
     let liveLength: String?
     let previewArea: String?
@@ -82,7 +84,7 @@ final class RoofOverlayView: UIView {
 
         // Mira
         let c = s.reticle
-        let color = s.reticleHasHit ? green : UIColor.systemRed
+        let color = s.reticleApprox ? orange : (s.reticleHasHit ? green : UIColor.systemRed)
         color.setStroke()
         let ring = UIBezierPath(ovalIn: CGRect(x: c.x - 18, y: c.y - 18, width: 36, height: 36))
         ring.lineWidth = 2.5

@@ -5,9 +5,13 @@ import UIKit
 /// Tela nativa de escaneamento do telhado (ARKit).
 ///
 /// Pensada para quem caminha EM CIMA do telhado: a mira no centro mede a
-/// superfície logo à frente. O raycast "estimatedPlane" vem primeiro porque
-/// mede a água inclinada (com LiDAR usa a malha de profundidade). Cada canto
-/// vira um ARAnchor, que o ARKit mantém preso no lugar enquanto a pessoa anda.
+/// superfície logo à frente. A marcação é livre (não precisa achar a quina).
+/// A posição do ponto vem, nesta ordem:
+/// 1. da profundidade do LiDAR no centro da tela (como o app Medida);
+/// 2. do raycast do ARKit (planos estimados ou já reconhecidos);
+/// 3. do plano da água atual, a partir do 3º canto;
+/// 4. da última distância lida, marcado como aproximado (mira laranja).
+/// Cada canto vira um ARAnchor, que o ARKit mantém preso enquanto a pessoa anda.
 final class RoofScanViewController: UIViewController, ARSCNViewDelegate, ARSessionDelegate {
     var onFinish: ((String?, String?) -> Void)?
 
@@ -19,12 +23,20 @@ final class RoofScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
     private var currentFace: [UUID] = []
     private var anchors: [UUID: ARAnchor] = [:]
     private var planeAnchors: [UUID: ARPlaneAnchor] = [:]
-    private var lastHit: simd_float4x4?
+    private enum AimSource { case lidar, surface, facePlane, approx }
+    private var aim: (transform: simd_float4x4, source: AimSource)?
+    private var approxIds: Set<UUID> = []
+    private var lastGoodDistance: Float?
     private var hasLidar = false
     private var didFinish = false
 
     private static let cornerName = "taos_corner"
-    private static let maxDistance: Float = 8
+    /// Alcance confiável do LiDAR e do raycast.
+    private static let maxDistance: Float = 5
+    /// O plano da água atual pode ser estendido um pouco além disso.
+    private static let maxPlaneDistance: Float = 8
+    /// Distância usada no ponto aproximado quando nada foi lido ainda.
+    private static let defaultApproxDistance: Float = 3
 
     // MARK: - Ciclo de vida
 
@@ -59,6 +71,10 @@ final class RoofScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
         }
         if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) {
             config.frameSemantics.insert(.sceneDepth)
+            hasLidar = true
+        }
+        if ARWorldTrackingConfiguration.supportsFrameSemantics(.smoothedSceneDepth) {
+            config.frameSemantics.insert(.smoothedSceneDepth)
         }
         sceneView.session.run(config)
         setStatus(hasLidar ? "LiDAR ativo. Mova o celular devagar…" : "Mova o celular devagar para reconhecer o telhado…")
@@ -143,20 +159,26 @@ final class RoofScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
     }
 
     @objc private func addTapped() {
-        guard let hit = lastHit else {
-            setStatus("A mira não achou a superfície. Aponte para o telhado a menos de 5 m.")
+        guard let aim = aim else {
+            setStatus("Aguarde a câmera reconhecer o ambiente.")
             return
         }
-        let anchor = ARAnchor(name: RoofScanViewController.cornerName, transform: hit)
+        let anchor = ARAnchor(name: RoofScanViewController.cornerName, transform: aim.transform)
         sceneView.session.add(anchor: anchor)
         anchors[anchor.identifier] = anchor
         currentFace.append(anchor.identifier)
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        if aim.source == .approx {
+            approxIds.insert(anchor.identifier)
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        } else {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        }
     }
 
     @objc private func undoTapped() {
         if let last = currentFace.popLast() {
             if let a = anchors.removeValue(forKey: last) { sceneView.session.remove(anchor: a) }
+            approxIds.remove(last)
         } else if let face = closedFaces.popLast() {
             currentFace = face
         }
@@ -179,16 +201,21 @@ final class RoofScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
             return
         }
         let faces: [[String: Any]] = closedFaces.map { face in
-            ["points": face.compactMap { id -> [Double]? in
-                guard let a = anchors[id] else { return nil }
-                let p = position(a.transform)
-                return [Double(p.x), Double(p.y), Double(p.z)]
-            }]
+            [
+                "points": face.compactMap { id -> [Double]? in
+                    guard let a = anchors[id] else { return nil }
+                    let p = position(a.transform)
+                    return [Double(p.x), Double(p.y), Double(p.z)]
+                },
+                "approx": face.filter { approxIds.contains($0) }.count,
+            ]
         }
+        let approxTotal = closedFaces.reduce(0) { $0 + $1.filter { approxIds.contains($0) }.count }
         let payload: [String: Any] = [
             "platform": "arkit",
             "lidar": hasLidar,
             "depth": hasLidar,
+            "approxPoints": approxTotal,
             "faces": faces,
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload),
@@ -248,8 +275,7 @@ final class RoofScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
             break
         }
 
-        let cameraPos = position(frame.camera.transform)
-        lastHit = centerHit(cameraPos: cameraPos)
+        aim = centerAim(frame: frame)
         overlay.snapshot = buildSnapshot()
     }
 
@@ -261,18 +287,119 @@ final class RoofScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
 
     // MARK: - Medição
 
-    private func centerHit(cameraPos: simd_float3) -> simd_float4x4? {
+    /// Onde o próximo canto vai cair. Nunca retorna nil com rastreamento normal:
+    /// a marcação é livre e o último recurso é o ponto aproximado.
+    private func centerAim(frame: ARFrame) -> (transform: simd_float4x4, source: AimSource)? {
+        guard let ray = centerRay() else { return nil }
+        let maxD = RoofScanViewController.maxDistance
+
+        if let p = lidarPoint(frame: frame), simd_distance(p, ray.origin) <= maxD {
+            return good(p, .lidar, ray)
+        }
         let center = CGPoint(x: sceneView.bounds.midX, y: sceneView.bounds.midY)
-        // Água inclinada primeiro (estimatedPlane); depois planos já reconhecidos.
         for target in [ARRaycastQuery.Target.estimatedPlane, .existingPlaneGeometry] {
-            guard let query = sceneView.raycastQuery(from: center, allowing: target, alignment: .any) else { continue }
-            if let r = sceneView.session.raycast(query).first {
-                if simd_distance(position(r.worldTransform), cameraPos) <= RoofScanViewController.maxDistance {
-                    return r.worldTransform
+            guard let query = sceneView.raycastQuery(from: center, allowing: target, alignment: .any),
+                  let r = sceneView.session.raycast(query).first else { continue }
+            let p = position(r.worldTransform)
+            if simd_distance(p, ray.origin) <= maxD { return good(p, .surface, ray) }
+        }
+        if let p = facePlaneHit(ray), simd_distance(p, ray.origin) <= RoofScanViewController.maxPlaneDistance {
+            return good(p, .facePlane, ray)
+        }
+        let d = lastGoodDistance ?? RoofScanViewController.defaultApproxDistance
+        return (translation(ray.origin + ray.dir * d), .approx)
+    }
+
+    private func good(_ p: simd_float3, _ source: AimSource, _ ray: (origin: simd_float3, dir: simd_float3))
+        -> (transform: simd_float4x4, source: AimSource) {
+        lastGoodDistance = simd_distance(p, ray.origin)
+        return (translation(p), source)
+    }
+
+    /// Raio que sai da câmera pelo centro da tela (onde está a mira).
+    private func centerRay() -> (origin: simd_float3, dir: simd_float3)? {
+        let c = CGPoint(x: sceneView.bounds.midX, y: sceneView.bounds.midY)
+        let a = sceneView.unprojectPoint(SCNVector3(Float(c.x), Float(c.y), 0))
+        let b = sceneView.unprojectPoint(SCNVector3(Float(c.x), Float(c.y), 1))
+        let o = simd_float3(a.x, a.y, a.z)
+        let d = simd_float3(b.x, b.y, b.z) - o
+        guard simd_length(d) > 1e-6 else { return nil }
+        return (o, simd_normalize(d))
+    }
+
+    /// Ponto 3D lido pelo LiDAR no centro da tela (mediana de uma janela 5x5,
+    /// só com confiança média ou alta). nil sem LiDAR ou sem leitura boa.
+    private func lidarPoint(frame: ARFrame) -> simd_float3? {
+        guard let depth = frame.smoothedSceneDepth ?? frame.sceneDepth else { return nil }
+        let viewSize = sceneView.bounds.size
+        guard viewSize.width > 0, viewSize.height > 0 else { return nil }
+        // Centro da tela -> coordenada normalizada da imagem da câmera.
+        let toImage = frame.displayTransform(for: .portrait, viewportSize: viewSize).inverted()
+        let n = CGPoint(x: 0.5, y: 0.5).applying(toImage)
+        guard n.x >= 0, n.x <= 1, n.y >= 0, n.y <= 1 else { return nil }
+
+        let map = depth.depthMap
+        CVPixelBufferLockBaseAddress(map, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(map, .readOnly) }
+        let conf = depth.confidenceMap
+        if let conf = conf { CVPixelBufferLockBaseAddress(conf, .readOnly) }
+        defer { if let conf = conf { CVPixelBufferUnlockBaseAddress(conf, .readOnly) } }
+
+        let w = CVPixelBufferGetWidth(map), h = CVPixelBufferGetHeight(map)
+        guard let base = CVPixelBufferGetBaseAddress(map) else { return nil }
+        let rowBytes = CVPixelBufferGetBytesPerRow(map)
+        let confBase = conf.flatMap { CVPixelBufferGetBaseAddress($0) }
+        let confRow = conf.map { CVPixelBufferGetBytesPerRow($0) } ?? 0
+
+        let cx = Int(n.x * CGFloat(w)), cy = Int(n.y * CGFloat(h))
+        var samples: [Float] = []
+        for y in (cy - 2)...(cy + 2) where y >= 0 && y < h {
+            let row = base.advanced(by: y * rowBytes).assumingMemoryBound(to: Float32.self)
+            for x in (cx - 2)...(cx + 2) where x >= 0 && x < w {
+                if let cb = confBase {
+                    let c = cb.advanced(by: y * confRow).assumingMemoryBound(to: UInt8.self)[x]
+                    if c < UInt8(ARConfidenceLevel.medium.rawValue) { continue }
                 }
+                let d = row[x]
+                if d.isFinite, d > 0.1 { samples.append(d) }
             }
         }
-        return nil
+        guard samples.count >= 5 else { return nil }
+        samples.sort()
+        let d = samples[samples.count / 2]
+
+        // Desprojeta com as intrínsecas da imagem da câmera.
+        let k = frame.camera.intrinsics
+        let res = frame.camera.imageResolution
+        let u = Float(n.x * res.width), v = Float(n.y * res.height)
+        let xc = (u - k.columns.2.x) / k.columns.0.x * d
+        let yc = (v - k.columns.2.y) / k.columns.1.y * d
+        // Câmera do ARKit: x à direita, y para cima, olhando para -z.
+        let world = frame.camera.transform * simd_float4(xc, -yc, -d, 1)
+        return simd_float3(world.x, world.y, world.z)
+    }
+
+    /// Cruza a mira com o plano dos cantos já marcados na água atual (3 ou mais).
+    private func facePlaneHit(_ ray: (origin: simd_float3, dir: simd_float3)) -> simd_float3? {
+        let pts = worldPoints(currentFace)
+        guard pts.count >= 3 else { return nil }
+        let nd = newellNormal(pts)
+        guard simd_length(nd) > 1e-4 else { return nil }
+        let n = simd_normalize(simd_float3(nd))
+        var c = simd_float3(0, 0, 0)
+        for p in pts { c += p }
+        c /= Float(pts.count)
+        let denom = simd_dot(n, ray.dir)
+        guard abs(denom) > 1e-3 else { return nil }
+        let t = simd_dot(n, c - ray.origin) / denom
+        guard t > 0 else { return nil }
+        return ray.origin + ray.dir * t
+    }
+
+    private func translation(_ p: simd_float3) -> simd_float4x4 {
+        var m = matrix_identity_float4x4
+        m.columns.3 = simd_float4(p.x, p.y, p.z, 1)
+        return m
     }
 
     private func position(_ t: simd_float4x4) -> simd_float3 {
@@ -324,7 +451,8 @@ final class RoofScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
             }
         }
 
-        let reticleWorld = lastHit.map { position($0) }
+        let reticleWorld = aim.map { position($0.transform) }
+        let isApprox = aim?.source == .approx
         let reticleScreen = reticleWorld.flatMap { project($0) }
         var liveLength: String?
         if let r = reticleWorld, let last = currentWorld.last {
@@ -335,15 +463,18 @@ final class RoofScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
             previewArea = newellArea(currentWorld + [r])
         }
 
-        if lastHit == nil {
-            setStatus("Aponte a mira para a água do telhado (até 5 m).")
+        if aim == nil {
+            setStatus("Aguarde a câmera reconhecer o ambiente.")
         } else if currentWorld.isEmpty && closedFaces.isEmpty {
-            setStatus("Mire num canto da água e toque em + Marcar canto.")
+            setStatus(isApprox
+                ? "Mira laranja: sem leitura da telha, o ponto fica aproximado. Chegue a até 5 m."
+                : "Mire num canto da água e toque em + Marcar canto.")
         } else if currentWorld.isEmpty {
             setStatus("\(closedFaces.count) água(s) prontas. Marque o 1º canto da próxima.")
         } else {
             var s = "Água \(closedFaces.count + 1): \(currentWorld.count) canto(s)"
             if let a = previewArea { s += " • \(formatArea(a))" }
+            if isApprox { s += " • mira aproximada" }
             setStatus(s)
         }
 
@@ -353,7 +484,8 @@ final class RoofScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
             current: currentScreen,
             segmentLabels: segLabels,
             reticle: CGPoint(x: overlay.bounds.midX, y: overlay.bounds.midY),
-            reticleHasHit: lastHit != nil,
+            reticleHasHit: aim != nil && !isApprox,
+            reticleApprox: isApprox,
             reticleScreenPoint: reticleScreen,
             liveLength: liveLength,
             previewArea: previewArea.map { formatArea($0) }
@@ -405,6 +537,11 @@ private func shoelaceXZ(_ v: [simd_float3]) -> Double {
 
 /// Área real (inclinada) de um polígono 3D pelo método de Newell.
 private func newellArea(_ p: [simd_float3]) -> Double {
+    simd_length(newellNormal(p)) / 2
+}
+
+/// Normal de Newell (sem normalizar; o tamanho é o dobro da área).
+private func newellNormal(_ p: [simd_float3]) -> simd_double3 {
     var n = simd_double3(0, 0, 0)
     for i in p.indices {
         let a = simd_double3(p[i]), b = simd_double3(p[(i + 1) % p.count])
@@ -412,7 +549,7 @@ private func newellArea(_ p: [simd_float3]) -> Double {
         n.y += (a.z - b.z) * (a.x + b.x)
         n.z += (a.x - b.x) * (a.y + b.y)
     }
-    return simd_length(n) / 2
+    return n
 }
 
 private let ptBR = Locale(identifier: "pt_BR")

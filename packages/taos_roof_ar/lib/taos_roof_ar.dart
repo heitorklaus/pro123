@@ -29,7 +29,10 @@ class RoofArSupport {
 /// (eixo Y para cima).
 class RoofArFace {
   final List<List<double>> points;
-  const RoofArFace(this.points);
+
+  /// Cantos marcados sem leitura da superfície (distância aproximada).
+  final int approxPoints;
+  const RoofArFace(this.points, {this.approxPoints = 0});
 }
 
 class RoofArScanResult {
@@ -38,11 +41,15 @@ class RoofArScanResult {
   final bool depth;
   final List<RoofArFace> faces;
 
+  /// Total de cantos aproximados nas águas fechadas.
+  final int approxPoints;
+
   const RoofArScanResult({
     required this.platform,
     required this.lidar,
     required this.depth,
     required this.faces,
+    this.approxPoints = 0,
   });
 
   factory RoofArScanResult.fromJson(Map<String, dynamic> map) {
@@ -53,13 +60,17 @@ class RoofArScanResult {
         final l = (p as List).map((e) => (e as num).toDouble()).toList();
         if (l.length == 3) pts.add(l);
       }
-      if (pts.length >= 3) faces.add(RoofArFace(pts));
+      if (pts.length >= 3) {
+        faces.add(RoofArFace(pts,
+            approxPoints: (f['approx'] as num?)?.toInt() ?? 0));
+      }
     }
     return RoofArScanResult(
       platform: map['platform']?.toString() ?? '',
       lidar: map['lidar'] == true,
       depth: map['depth'] == true,
       faces: faces,
+      approxPoints: (map['approxPoints'] as num?)?.toInt() ?? 0,
     );
   }
 }

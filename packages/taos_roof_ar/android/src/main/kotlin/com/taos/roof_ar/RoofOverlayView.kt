@@ -21,6 +21,8 @@ internal class OverlaySnapshot(
     val segmentLabels: List<Pair<FloatArray, String>>,
     val reticle: FloatArray,
     val reticleHasHit: Boolean,
+    /** Ponto sem leitura de superfície: vai na distância aproximada (laranja). */
+    val reticleApprox: Boolean,
     val reticleScreenPoint: FloatArray?,
     val liveLength: String?,
     val previewArea: String?,
@@ -102,7 +104,11 @@ internal class RoofOverlayView(context: Context) : View(context) {
         for ((pos, txt) in s.segmentLabels) label(canvas, pos, txt)
 
         // Mira no centro da tela.
-        reticlePaint.color = if (s.reticleHasHit) 0xFF10B981.toInt() else 0xFFEF4444.toInt()
+        reticlePaint.color = when {
+            s.reticleApprox -> 0xFFF59E0B.toInt()
+            s.reticleHasHit -> 0xFF10B981.toInt()
+            else -> 0xFFEF4444.toInt()
+        }
         val c = s.reticle
         canvas.drawCircle(c[0], c[1], 18f * density, reticlePaint)
         canvas.drawLine(c[0] - 26 * density, c[1], c[0] - 8 * density, c[1], reticlePaint)
