@@ -12,6 +12,7 @@ import '../data/homologation_repository.dart';
 import '../domain/homologation_calc.dart';
 import '../domain/homologation_models.dart';
 import 'widgets/homolog_ui.dart';
+import 'widgets/satellite_pin_map.dart';
 
 /// Assistente rápido: importa RG/CNH, fatura e cotação com IA e preenche tudo.
 class ProjectWizardPage extends StatefulWidget {
@@ -475,38 +476,63 @@ class _ProjectWizardPageState extends State<ProjectWizardPage> {
 
   Widget _stepAddress() {
     final p = MonPalette(context);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final fields = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SectionTitle('Endereço da instalação', icon: Icons.place_rounded),
       _wrap([
         _text('zipCode', 'CEP', width: 150),
-        _text('street', 'Rua', width: 360),
         _text('number', 'Número', width: 110),
+        _text('street', 'Rua', width: 360),
         _text('neighborhood', 'Bairro', width: 240),
         _text('city', 'Cidade', width: 240),
         _text('state', 'UF', width: 80),
       ]),
-      const SizedBox(height: 22),
-      const SectionTitle('Localização (planta de situação)', icon: Icons.satellite_alt_rounded,
-          subtitle: 'A Energisa pede as coordenadas do centro da área dos módulos.'),
-      _wrap([
-        _text('latitude', 'Latitude', hint: '-15.643517', kb: const TextInputType.numberWithOptions(signed: true, decimal: true), width: 200),
-        _text('longitude', 'Longitude', hint: '-56.130502', kb: const TextInputType.numberWithOptions(signed: true, decimal: true), width: 200),
-        FilledButton.tonalIcon(
+      const SizedBox(height: 14),
+      SizedBox(
+        width: double.infinity,
+        child: FilledButton.tonalIcon(
           onPressed: _readOnly ? null : () => _findCoordinates(),
           icon: const Icon(Icons.travel_explore_rounded),
-          label: const Text('Buscar pelo CEP / endereço'),
+          label: const Text('Achar o endereço no mapa'),
         ),
-        if (_p.latitude != null)
-          TextButton.icon(
-            onPressed: () => openUrl('https://www.google.com/maps/search/?api=1&query=${_p.latitude},${_p.longitude}'),
-            icon: const Icon(Icons.map_rounded),
-            label: const Text('Ver no mapa'),
-          ),
+      ),
+      const SizedBox(height: 22),
+      const SectionTitle('Localização (planta de situação)', icon: Icons.satellite_alt_rounded,
+          subtitle: 'Marque no mapa o centro da área dos módulos. As coordenadas entram sozinhas.'),
+      _wrap([
+        _text('latitude', 'Latitude', hint: '-15.643517', kb: const TextInputType.numberWithOptions(signed: true, decimal: true), width: 175),
+        _text('longitude', 'Longitude', hint: '-56.130502', kb: const TextInputType.numberWithOptions(signed: true, decimal: true), width: 175),
       ]),
-      const SizedBox(height: 8),
-      Text('Dica: no Google Maps, clique no telhado e copie os números que aparecem.',
+      if (_p.latitude != null) ...[
+        const SizedBox(height: 6),
+        TextButton.icon(
+          onPressed: () => openUrl('https://www.google.com/maps/search/?api=1&query=${_p.latitude},${_p.longitude}'),
+          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+          label: const Text('Conferir no Google Maps'),
+        ),
+      ],
+      const SizedBox(height: 4),
+      Text('Dica: use a roda do mouse para dar zoom e arraste para mover o mapa.',
           style: AppTheme.font(fontSize: 12, color: p.muted)),
     ]);
+    final map = SatellitePinMap(
+      latitude: _p.latitude,
+      longitude: _p.longitude,
+      height: 480,
+      onPick: _readOnly
+          ? null
+          : (lat, lng) => setState(() {
+                _p = _p.merge({'latitude': lat, 'longitude': lng});
+                _rev++;
+              }),
+    );
+    return LayoutBuilder(builder: (context, c) {
+      if (c.maxWidth < 900) return Column(children: [fields, const SizedBox(height: 16), map]);
+      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(width: 400, child: fields),
+        const SizedBox(width: 20),
+        Expanded(child: map),
+      ]);
+    });
   }
 
   Widget _stepEntrance() {
@@ -726,7 +752,7 @@ class _ProjectWizardPageState extends State<ProjectWizardPage> {
             padding: const EdgeInsets.all(20),
             child: Align(
               alignment: Alignment.topLeft,
-              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: body),
+              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1300), child: body),
             ),
           ),
         ),
