@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -36,11 +37,21 @@ class RoofScanEditorPage extends StatefulWidget {
   final RoofScanModel scan;
   final UserModel? currentUser;
 
-  const RoofScanEditorPage({super.key, required this.scan, this.currentUser});
+  /// Foto de drone recém-importada (ainda não salva).
+  final Uint8List? initialPhoto;
+
+  const RoofScanEditorPage({
+    super.key,
+    required this.scan,
+    this.currentUser,
+    this.initialPhoto,
+  });
 
   @override
   State<RoofScanEditorPage> createState() => _RoofScanEditorPageState();
 }
+
+enum _TapMode { none, draw, calibrate }
 
 class _RoofScanEditorPageState extends State<RoofScanEditorPage> {
   final _repo = RoofScanRepository();
@@ -51,6 +62,13 @@ class _RoofScanEditorPageState extends State<RoofScanEditorPage> {
   bool _saving = false;
   bool _dirty = false;
 
+  ui.Image? _photo;
+  Uint8List? _photoBytes;
+  bool _photoDirty = false;
+  double _photoOpacity = 0.85;
+  _TapMode _mode = _TapMode.none;
+  final List<Offset> _pending = [];
+
   @override
   void initState() {
     super.initState();
@@ -59,6 +77,22 @@ class _RoofScanEditorPageState extends State<RoofScanEditorPage> {
     _notesCtrl = TextEditingController(text: _scan.notes);
     _selectedFaceId = _scan.faces.isNotEmpty ? _scan.faces.first.id : null;
     _dirty = _scan.id.isEmpty;
+    if (widget.initialPhoto != null) {
+      _photoBytes = widget.initialPhoto;
+      _photoDirty = true;
+      _decodePhoto(widget.initialPhoto!);
+    } else if (_scan.hasPhoto && _scan.id.isNotEmpty) {
+      _repo.loadPhoto(_scan.id).then((b) {
+        if (b != null && mounted) _decodePhoto(b);
+      }).catchError((_) {});
+    }
+  }
+
+  Future<void> _decodePhoto(Uint8List bytes) async {
+    final codec = await ui.instantiateImageCodec(bytes);
+    final frame = await codec.getNextFrame();
+    if (!mounted) return;
+    setState(() => _photo = frame.image);
   }
 
   @override
@@ -93,6 +127,10 @@ class _RoofScanEditorPageState extends State<RoofScanEditorPage> {
         title: _titleCtrl.text.trim().isEmpty ? 'Telhado' : _titleCtrl.text.trim(),
         notes: _notesCtrl.text.trim(),
       ));
+      if (_photoDirty && _photoBytes != null) {
+        await _repo.savePhoto(saved.id, _photoBytes!);
+        _photoDirty = false;
+      }
       if (!mounted) return;
       setState(() {
         _scan = saved;
@@ -240,6 +278,150 @@ class _RoofScanEditorPageState extends State<RoofScanEditorPage> {
     _replaceFace(f.copyWith(points: pts));
   }
 
+  // ───────────────────────── Desenhar / calibrar ─────────────────────────
+
+  void _startMode(_TapMode m) => setState(() {
+        _mode = _mode == m ? _TapMode.none : m;
+        _pending.clear();
+      });
+
+  void _onTapMeters(Offset m) {
+    setState(() => _pending.add(m));
+    if (_mode == _TapMode.calibrate && _pending.length == 2) _calibrate();
+  }
+
+  void _finishDrawing() {
+    if (_pending.length < 3) return;
+    final face = RoofFace(
+      id: 'f${DateTime.now().microsecondsSinceEpoch}',
+      name: 'Água ${_scan.faces.length + 1}',
+      points: List<Offset>.from(_pending),
+      pitchDeg: 15,
+      azimuthDeg: 180,
+    );
+    _update(_scan.copyWith(faces: [..._scan.faces, face]));
+    setState(() {
+      _selectedFaceId = face.id;
+      _pending.clear();
+      _mode = _TapMode.none;
+    });
+  }
+
+  Future<void> _calibrate() async {
+    final measured = (_pending[1] - _pending[0]).distance;
+    final ctrl = TextEditingController(text: _fmt(measured));
+    final real = await showDialog<double>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Calibrar escala'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('No desenho, essa distância mede ${_fmt(measured)} m. '
+                'Qual é a medida real? Use uma medida na horizontal, '
+                'como o comprimento do beiral ou de uma parede.'),
+            const SizedBox(height: 8),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Medida real (m)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, _parse(ctrl.text)),
+              child: const Text('Aplicar')),
+        ],
+      ),
+    );
+    setState(() {
+      _pending.clear();
+      _mode = _TapMode.none;
+    });
+    if (real == null || real <= 0 || measured < 1e-6) return;
+    _update(_scan.scaled(real / measured));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Escala ajustada em todo o desenho.')),
+    );
+  }
+
+  Widget _toolbar(ThemeData theme) {
+    final drawing = _mode == _TapMode.draw;
+    final calibrating = _mode == _TapMode.calibrate;
+    return Material(
+      color: theme.colorScheme.surface,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilterChip(
+                  avatar: const Icon(Icons.polyline_rounded, size: 18),
+                  label: const Text('Desenhar água'),
+                  selected: drawing,
+                  onSelected: (_) => _startMode(_TapMode.draw),
+                ),
+                FilterChip(
+                  avatar: const Icon(Icons.straighten_rounded, size: 18),
+                  label: const Text('Calibrar escala'),
+                  selected: calibrating,
+                  onSelected: (_) => _startMode(_TapMode.calibrate),
+                ),
+                if (drawing && _pending.length >= 3)
+                  FilledButton.icon(
+                    onPressed: _finishDrawing,
+                    icon: const Icon(Icons.check_rounded),
+                    label: Text('Fechar água (${_pending.length})'),
+                  ),
+                if (drawing && _pending.isNotEmpty)
+                  TextButton(
+                    onPressed: () => setState(() => _pending.removeLast()),
+                    child: const Text('Desfazer ponto'),
+                  ),
+                if (_photo != null)
+                  SizedBox(
+                    width: 190,
+                    child: Row(
+                      children: [
+                        const Icon(Icons.photo_rounded, size: 18),
+                        Expanded(
+                          child: Slider(
+                            value: _photoOpacity,
+                            onChanged: (v) => setState(() => _photoOpacity = v),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+            if (drawing || calibrating)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, left: 4),
+                child: Text(
+                  drawing
+                      ? 'Toque em cada canto da água, na ordem, e depois em "Fechar água".'
+                      : 'Toque nas duas pontas de uma medida que você conhece.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   // ───────────────────────── Vínculos ─────────────────────────
 
   Future<void> _pickClient() async {
@@ -334,11 +516,25 @@ class _RoofScanEditorPageState extends State<RoofScanEditorPage> {
         body: LayoutBuilder(
           builder: (context, c) {
             final wide = c.maxWidth >= 900;
-            final canvas = _RoofCanvas(
-              faces: _scan.faces,
-              selectedId: _selectedFaceId,
-              onSelect: (id) => setState(() => _selectedFaceId = id),
-              onFaceChanged: _replaceFace,
+            final canvas = Column(
+              children: [
+                _toolbar(Theme.of(context)),
+                const Divider(height: 1),
+                Expanded(
+                  child: _RoofCanvas(
+                    faces: _scan.faces,
+                    selectedId: _selectedFaceId,
+                    onSelect: (id) => setState(() => _selectedFaceId = id),
+                    onFaceChanged: _replaceFace,
+                    photo: _photo,
+                    photoMpp: _scan.photoMetersPerPixel,
+                    photoOpacity: _photoOpacity,
+                    tapMode: _mode != _TapMode.none,
+                    pending: _pending,
+                    onTapMeters: _onTapMeters,
+                  ),
+                ),
+              ],
             );
             final panel = _buildPanel(context);
             if (wide) {
@@ -632,6 +828,17 @@ class _RoofScanEditorPageState extends State<RoofScanEditorPage> {
       title: const Text('Parâmetros da estimativa'),
       childrenPadding: const EdgeInsets.only(bottom: 8),
       children: [
+        _NumberField(
+          label: 'Inclinação para todas as águas (°)',
+          value: _scan.faces.isEmpty ? 0 : _scan.faces.first.pitchDeg,
+          digits: 1,
+          onSubmit: (v) => _update(_scan.copyWith(
+            faces: _scan.faces
+                .map((f) => f.copyWith(pitchDeg: v.clamp(0, 75).toDouble()))
+                .toList(),
+          )),
+        ),
+        const SizedBox(height: 8),
         Row(
           children: [
             Expanded(
@@ -860,13 +1067,33 @@ class _RoofCanvas extends StatefulWidget {
   final String? selectedId;
   final ValueChanged<String?> onSelect;
   final ValueChanged<RoofFace> onFaceChanged;
+  final ui.Image? photo;
+  final double? photoMpp;
+  final double photoOpacity;
+
+  /// Modo de toque (desenhar água / calibrar escala): toques viram pontos.
+  final bool tapMode;
+  final List<Offset> pending;
+  final ValueChanged<Offset>? onTapMeters;
 
   const _RoofCanvas({
     required this.faces,
     required this.selectedId,
     required this.onSelect,
     required this.onFaceChanged,
+    this.photo,
+    this.photoMpp,
+    this.photoOpacity = 0.85,
+    this.tapMode = false,
+    this.pending = const [],
+    this.onTapMeters,
   });
+
+  Rect? get photoRect {
+    final p = photo, m = photoMpp;
+    if (p == null || m == null) return null;
+    return Rect.fromLTWH(0, 0, p.width * m, p.height * m);
+  }
 
   @override
   State<_RoofCanvas> createState() => _RoofCanvasState();
@@ -882,7 +1109,7 @@ class _Viewport {
   Offset toScreen(Offset m) => origin + (m - bounds.topLeft) * scale;
   Offset toMeters(Offset px) => (px - origin) / scale + bounds.topLeft;
 
-  static _Viewport fit(List<RoofFace> faces, Size size) {
+  static _Viewport fit(List<RoofFace> faces, Size size, {Rect? photoRect}) {
     double minX = double.infinity, minY = double.infinity;
     double maxX = -double.infinity, maxY = -double.infinity;
     for (final f in faces) {
@@ -892,6 +1119,12 @@ class _Viewport {
         maxX = math.max(maxX, p.dx);
         maxY = math.max(maxY, p.dy);
       }
+    }
+    if (!minX.isFinite && photoRect != null) {
+      minX = photoRect.left;
+      minY = photoRect.top;
+      maxX = photoRect.right;
+      maxY = photoRect.bottom;
     }
     if (!minX.isFinite) {
       minX = 0;
@@ -952,11 +1185,15 @@ class _RoofCanvasState extends State<_RoofCanvas> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return LayoutBuilder(builder: (context, c) {
       final size = Size(c.maxWidth, c.maxHeight);
-      final vp = _frozen ?? _Viewport.fit(widget.faces, size);
+      final vp = _frozen ?? _Viewport.fit(widget.faces, size, photoRect: widget.photoRect);
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapUp: (d) {
           final m = vp.toMeters(d.localPosition);
+          if (widget.tapMode) {
+            widget.onTapMeters?.call(m);
+            return;
+          }
           for (final f in widget.faces.reversed) {
             if (_inside(f.points, m)) {
               widget.onSelect(f.id);
@@ -965,6 +1202,7 @@ class _RoofCanvasState extends State<_RoofCanvas> {
           }
         },
         onPanStart: (d) {
+          if (widget.tapMode) return;
           final hit = _vertexAt(vp, d.localPosition);
           if (hit == null) return;
           setState(() {
@@ -1004,6 +1242,10 @@ class _RoofCanvasState extends State<_RoofCanvas> {
             isDark: isDark,
             dragFaceId: _dragFaceId,
             dragIndex: _dragIndex,
+            photo: widget.photo,
+            photoRect: widget.photoRect,
+            photoOpacity: widget.photoOpacity,
+            pending: widget.pending,
           ),
         ),
       );
@@ -1018,6 +1260,10 @@ class _RoofPainter extends CustomPainter {
   final bool isDark;
   final String? dragFaceId;
   final int? dragIndex;
+  final ui.Image? photo;
+  final Rect? photoRect;
+  final double photoOpacity;
+  final List<Offset> pending;
 
   _RoofPainter({
     required this.faces,
@@ -1026,12 +1272,29 @@ class _RoofPainter extends CustomPainter {
     required this.isDark,
     this.dragFaceId,
     this.dragIndex,
+    this.photo,
+    this.photoRect,
+    this.photoOpacity = 0.85,
+    this.pending = const [],
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final bg = isDark ? const Color(0xFF0B1220) : const Color(0xFFF8FAFC);
     canvas.drawRect(Offset.zero & size, Paint()..color = bg);
+
+    // Foto do drone por baixo do desenho.
+    final ph = photo, pr = photoRect;
+    if (ph != null && pr != null && photoOpacity > 0) {
+      canvas.drawImageRect(
+        ph,
+        Rect.fromLTWH(0, 0, ph.width.toDouble(), ph.height.toDouble()),
+        Rect.fromPoints(vp.toScreen(pr.topLeft), vp.toScreen(pr.bottomRight)),
+        Paint()
+          ..color = Color.fromRGBO(255, 255, 255, photoOpacity)
+          ..filterQuality = FilterQuality.medium,
+      );
+    }
 
     // Grade de 1 m.
     final grid = Paint()
@@ -1118,6 +1381,20 @@ class _RoofPainter extends CustomPainter {
           _label(canvas, p + const Offset(0, -16), String.fromCharCode(65 + i % 26),
               textColor, bg, 10, true);
         }
+      }
+    }
+
+    // Pontos do modo desenhar/calibrar.
+    if (pending.isNotEmpty) {
+      final pts = pending.map(vp.toScreen).toList();
+      final lp = Paint()
+        ..color = _green
+        ..strokeWidth = 3
+        ..style = PaintingStyle.stroke;
+      if (pts.length >= 2) canvas.drawPath(Path()..addPolygon(pts, false), lp);
+      for (final p in pts) {
+        canvas.drawCircle(p, 7, Paint()..color = Colors.white);
+        canvas.drawCircle(p, 7, lp);
       }
     }
 

@@ -1,9 +1,12 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:taos_roof_ar/taos_roof_ar.dart';
 
 import '../../auth/domain/models/user_model.dart';
 import '../data/repositories/roof_scan_repository.dart';
+import '../data/services/drone_photo_service.dart';
+import '../data/services/roof_photo_ai_service.dart';
 import '../domain/models/roof_scan_model.dart';
 import 'roof_scan_editor_page.dart';
 
@@ -43,10 +46,194 @@ class _RoofScansViewState extends State<RoofScansView> {
     }
   }
 
-  Future<void> _openEditor(RoofScanModel scan) async {
+  Future<void> _openEditor(RoofScanModel scan, {Uint8List? photo}) async {
     await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => RoofScanEditorPage(scan: scan, currentUser: widget.currentUser),
+      builder: (_) => RoofScanEditorPage(
+        scan: scan,
+        currentUser: widget.currentUser,
+        initialPhoto: photo,
+      ),
     ));
+  }
+
+  /// Foto de drone tirada de cima → escala → IA desenha as águas → editor.
+  Future<void> _importDronePhoto() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['jpg', 'jpeg', 'png'],
+    );
+    if (files.isEmpty || !mounted) return;
+    final Uint8List bytes;
+    try {
+      bytes = await files.first.readAsBytes();
+    } catch (e) {
+      _snack('Não foi possível ler o arquivo: $e');
+      return;
+    }
+    if (!mounted) return;
+
+    final status = ValueNotifier<String>('Lendo a foto…');
+    final nav = Navigator.of(context, rootNavigator: true);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(width: 16),
+              Expanded(
+                child: ValueListenableBuilder<String>(
+                  valueListenable: status,
+                  builder: (_, v, __) => Text(v),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    PreparedDronePhoto photo;
+    try {
+      photo = await DronePhotoService.prepare(bytes);
+    } catch (e) {
+      nav.pop();
+      _snack('Não foi possível abrir a foto: $e');
+      return;
+    }
+    nav.pop();
+    if (!mounted) return;
+
+    final scale = await _askScale(photo);
+    if (scale == null || !mounted) return;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(width: 16),
+              Expanded(child: Text('A IA está desenhando o telhado…')),
+            ],
+          ),
+        ),
+      ),
+    );
+    AiRoofPhotoResult? ai;
+    String? aiError;
+    try {
+      ai = await RoofPhotoAiService.detect(photo.jpeg);
+    } catch (e) {
+      aiError = e.toString().replaceFirst('Exception: ', '');
+    }
+    nav.pop();
+    if (!mounted) return;
+
+    final faces = ai == null
+        ? <RoofFace>[]
+        : RoofScanRepository.facesFromAiPhoto(
+            ai,
+            widthPx: photo.width,
+            heightPx: photo.height,
+            metersPerPixel: scale,
+            yawDeg: photo.meta.gimbalYaw ?? 0,
+          );
+    final notes = [
+      if (ai != null && ai.roofType.isNotEmpty) 'Telhado: ${ai.roofType}.',
+      if (ai != null && ai.obstacles.isNotEmpty) 'Obstáculos: ${ai.obstacles.join(', ')}.',
+      if (photo.meta.gimbalYaw == null)
+        'Orientação: a foto não informa o norte; confira o caimento de cada água.',
+    ].join(' ');
+    final scan = RoofScanRepository.newScan(widget.currentUser, source: 'drone_photo')
+        .copyWith(
+      faces: faces,
+      notes: notes,
+      photoMetersPerPixel: scale,
+      photoWidthPx: photo.width,
+      photoHeightPx: photo.height,
+    );
+    if (aiError != null) {
+      _snack('A IA não desenhou o telhado ($aiError). Use "Desenhar água" sobre a foto.');
+    }
+    await _openEditor(scan, photo: photo.jpeg);
+  }
+
+  /// Mostra a escala lida da foto e pede a altura do telhado. Devolve metros por pixel.
+  Future<double?> _askScale(PreparedDronePhoto photo) async {
+    final m = photo.meta;
+    final roofH = TextEditingController(text: '4');
+    return showDialog<double>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
+        final h = double.tryParse(roofH.text.replaceAll(',', '.')) ?? 4;
+        final mpp = photo.metersPerPixel(roofHeight: h);
+        return AlertDialog(
+          title: const Text('Escala da foto'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!m.isNadir)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'Atenção: a câmera não estava apontada reto para baixo. '
+                    'As medidas ficam distorcidas; prefira uma foto a 90°.',
+                    style: TextStyle(color: Colors.orange),
+                  ),
+                ),
+              if (m.canComputeScale) ...[
+                Text('Drone ${m.camera.isEmpty ? '' : '(${m.camera}) '}'
+                    'a ${_fmt(m.relativeAltitude!)} m do ponto de decolagem, '
+                    'lente ${m.focal35mm!.toStringAsFixed(0)} mm.'),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: roofH,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Altura do telhado em relação à decolagem (m)',
+                  ),
+                  onChanged: (_) => setD(() {}),
+                ),
+                const SizedBox(height: 8),
+                Text(mpp == null
+                    ? 'Altura inválida.'
+                    : 'Cada pixel vale ${_fmt(mpp * 100)} cm. A foto cobre '
+                        '${_fmt(mpp * photo.width)} × ${_fmt(mpp * photo.height)} m.'),
+              ] else
+                const Text(
+                  'A foto não informa a altura do voo nem a lente. '
+                  'Vou usar uma escala provisória: no editor, use "Calibrar escala" '
+                  'marcando uma medida que você conhece.',
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            FilledButton(
+              onPressed: () => Navigator.pop(
+                ctx,
+                mpp ??
+                    RoofScanRepository.fallbackMetersPerPixel(photo.width, photo.height),
+              ),
+              child: const Text('Continuar'),
+            ),
+          ],
+        );
+      }),
+    );
+  }
+
+  void _snack(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<void> _startScan() async {
@@ -112,7 +299,7 @@ class _RoofScansViewState extends State<RoofScansView> {
               style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(
-            'Caminhe sobre o telhado marcando os cantos de cada água. O app desenha a planta 2D com as medidas, que você pode editar.',
+            'Caminhe sobre o telhado marcando os cantos de cada água, ou importe uma foto de drone tirada de cima. O app desenha a planta 2D com as medidas, que você pode editar.',
             style: theme.textTheme.bodyMedium,
           ),
           const SizedBox(height: 12),
@@ -126,6 +313,11 @@ class _RoofScansViewState extends State<RoofScansView> {
                 label: Text(support?.lidar == true
                     ? 'Escanear com a câmera (LiDAR)'
                     : 'Escanear com a câmera'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _importDronePhoto,
+                icon: const Icon(Icons.flight_rounded),
+                label: const Text('Importar foto de drone'),
               ),
               OutlinedButton.icon(
                 onPressed: _newManual,

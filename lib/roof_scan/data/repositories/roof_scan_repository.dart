@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' show Offset;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -5,6 +8,7 @@ import 'package:taos_roof_ar/taos_roof_ar.dart';
 
 import '../../../auth/domain/models/user_model.dart';
 import '../../domain/models/roof_scan_model.dart';
+import '../services/roof_photo_ai_service.dart';
 
 /// Escaneamentos de telhado no Firestore (coleção `roof_scans`).
 class RoofScanRepository {
@@ -58,7 +62,58 @@ class RoofScanRepository {
     return toSave;
   }
 
-  Future<void> delete(String id) => _collection.doc(id).delete();
+  Future<void> delete(String id) async {
+    await _collection.doc(id).collection('photo').doc('main').delete().catchError((_) {});
+    await _collection.doc(id).delete();
+  }
+
+  /// A foto fica num documento à parte (até ~500 KB em base64) para não pesar a lista.
+  Future<void> savePhoto(String scanId, Uint8List jpeg) =>
+      _collection.doc(scanId).collection('photo').doc('main').set({
+        'mime': 'image/jpeg',
+        'base64': base64Encode(jpeg),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+  Future<Uint8List?> loadPhoto(String scanId) async {
+    final doc = await _collection.doc(scanId).collection('photo').doc('main').get();
+    final b64 = doc.data()?['base64']?.toString();
+    if (b64 == null || b64.isEmpty) return null;
+    return base64Decode(b64);
+  }
+
+  /// Converte o desenho da IA (fração da foto) em águas na planta, em metros.
+  /// [yawDeg] = para onde aponta o alto da foto (0 = norte), quando o drone informa.
+  static List<RoofFace> facesFromAiPhoto(
+    AiRoofPhotoResult result, {
+    required int widthPx,
+    required int heightPx,
+    required double metersPerPixel,
+    double yawDeg = 0,
+  }) {
+    final faces = <RoofFace>[];
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    for (var i = 0; i < result.faces.length; i++) {
+      final f = result.faces[i];
+      final down = f.downslopeImageDeg;
+      final pitch = down == null ? 0.0 : (f.pitchDeg ?? 15).clamp(0, 45).toDouble();
+      faces.add(RoofFace(
+        id: 'f${stamp}_$i',
+        name: f.name.isEmpty ? 'Água ${i + 1}' : f.name,
+        points: f.points
+            .map((p) => Offset(p.dx * widthPx * metersPerPixel,
+                p.dy * heightPx * metersPerPixel))
+            .toList(),
+        pitchDeg: pitch,
+        azimuthDeg: down == null ? 0 : ((down + yawDeg) % 360 + 360) % 360,
+      ));
+    }
+    return faces;
+  }
+
+  /// Escala padrão quando a foto não informa altura/lente: ~20 m no lado maior.
+  static double fallbackMetersPerPixel(int widthPx, int heightPx) =>
+      20 / math.max(math.max(widthPx, heightPx), 1);
 
   /// Novo escaneamento vazio para o usuário logado.
   static RoofScanModel newScan(UserModel? user, {String source = 'manual'}) {

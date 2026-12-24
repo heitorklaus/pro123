@@ -222,7 +222,7 @@ class RoofScanModel {
   final String proposalTitle;
   final List<RoofFace> faces;
 
-  /// arcore | arkit | arkit_lidar | manual
+  /// arcore | arkit | arkit_lidar | drone_photo | manual
   final String source;
   final String notes;
 
@@ -231,6 +231,11 @@ class RoofScanModel {
 
   /// Área de um módulo em m² (ex.: 2,28 x 1,13 ≈ 2,58).
   final double moduleAreaM2;
+
+  /// Foto de drone de fundo (o canto de cima à esquerda fica em (0, 0) na planta).
+  final double? photoMetersPerPixel;
+  final int photoWidthPx;
+  final int photoHeightPx;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -249,9 +254,15 @@ class RoofScanModel {
     this.notes = '',
     this.usableRatio = 0.8,
     this.moduleAreaM2 = 2.58,
+    this.photoMetersPerPixel,
+    this.photoWidthPx = 0,
+    this.photoHeightPx = 0,
     required this.createdAt,
     required this.updatedAt,
   });
+
+  bool get hasPhoto =>
+      photoMetersPerPixel != null && photoWidthPx > 0 && photoHeightPx > 0;
 
   double get totalRealArea => faces.fold(0.0, (s, f) => s + f.realArea);
   double get totalPlanArea => faces.fold(0.0, (s, f) => s + f.planArea);
@@ -268,6 +279,8 @@ class RoofScanModel {
         return 'iPhone (ARKit)';
       case 'arcore':
         return 'Android (ARCore)';
+      case 'drone_photo':
+        return 'Foto de drone + IA';
       default:
         return 'Desenho manual';
     }
@@ -287,6 +300,9 @@ class RoofScanModel {
     String? notes,
     double? usableRatio,
     double? moduleAreaM2,
+    double? photoMetersPerPixel,
+    int? photoWidthPx,
+    int? photoHeightPx,
     DateTime? updatedAt,
   }) =>
       RoofScanModel(
@@ -305,8 +321,20 @@ class RoofScanModel {
         notes: notes ?? this.notes,
         usableRatio: usableRatio ?? this.usableRatio,
         moduleAreaM2: moduleAreaM2 ?? this.moduleAreaM2,
+        photoMetersPerPixel: photoMetersPerPixel ?? this.photoMetersPerPixel,
+        photoWidthPx: photoWidthPx ?? this.photoWidthPx,
+        photoHeightPx: photoHeightPx ?? this.photoHeightPx,
         createdAt: createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
+      );
+
+  /// Multiplica todas as medidas por [k] (calibração de escala).
+  RoofScanModel scaled(double k) => copyWith(
+        faces: faces
+            .map((f) => f.copyWith(points: f.points.map((p) => p * k).toList()))
+            .toList(),
+        photoMetersPerPixel:
+            photoMetersPerPixel == null ? null : photoMetersPerPixel! * k,
       );
 
   Map<String, dynamic> toMap() => {
@@ -326,6 +354,9 @@ class RoofScanModel {
         'totalRealArea': totalRealArea,
         'totalPlanArea': totalPlanArea,
         'estimatedModules': estimatedModules,
+        'photoMetersPerPixel': photoMetersPerPixel,
+        'photoWidthPx': photoWidthPx,
+        'photoHeightPx': photoHeightPx,
         'createdAt': Timestamp.fromDate(createdAt),
         'updatedAt': Timestamp.fromDate(updatedAt),
       };
@@ -355,6 +386,9 @@ class RoofScanModel {
       notes: map['notes']?.toString() ?? '',
       usableRatio: (map['usableRatio'] as num?)?.toDouble() ?? 0.8,
       moduleAreaM2: (map['moduleAreaM2'] as num?)?.toDouble() ?? 2.58,
+      photoMetersPerPixel: (map['photoMetersPerPixel'] as num?)?.toDouble(),
+      photoWidthPx: (map['photoWidthPx'] as num?)?.toInt() ?? 0,
+      photoHeightPx: (map['photoHeightPx'] as num?)?.toInt() ?? 0,
       createdAt: date(map['createdAt']),
       updatedAt: date(map['updatedAt']),
     );
