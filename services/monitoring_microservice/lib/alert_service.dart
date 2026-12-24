@@ -33,6 +33,11 @@ class AlertService {
 
   static String alertId(String plantId, String type) => '${plantId}__$type';
 
+  /// Tempo que um erro de conta (que não seja senha errada) precisa durar para virar aviso.
+  /// Evita avisos por limite de chamadas ou instabilidade passageira do portal.
+  static Duration get accountErrorGrace =>
+      Duration(minutes: int.tryParse(env('MONITORING_ACCOUNT_ERROR_GRACE_MIN', '120')) ?? 120);
+
   static String _brandLabel(String b) => const {
         'growatt': 'Growatt',
         'goodwe': 'GoodWe',
@@ -99,12 +104,25 @@ class AlertService {
       // Problemas encontrados agora: id › dados.
       final found = <String, Map<String, dynamic>>{};
 
+      // Contas que têm pelo menos uma usina com "Avisar problemas desta usina" ligado.
+      final notifyAccounts = <String>{
+        for (final p in plants)
+          if ((p.data['adminNotify'] as Map?)?['enabled'] == true) (p.data['accountId'] ?? '').toString(),
+      };
+
       // Conta com erro: um alerta só, em vez de um por usina.
       final badAccounts = <String>{};
       for (final e in accounts.entries) {
         final st = (e.value['status'] ?? 'ok').toString();
         if (st == 'ok') continue;
         badAccounts.add(e.key);
+        // Só avisa se alguém pediu aviso de alguma usina dessa conta.
+        if (!notifyAccounts.contains(e.key)) continue;
+        // Erro passageiro (limite de chamadas, rede): só avisa se já dura [accountErrorGrace].
+        if (st != 'invalid_credentials') {
+          final lastOk = e.value['lastSyncAt'];
+          if (lastOk is DateTime && now.difference(lastOk) < accountErrorGrace) continue;
+        }
         final brand = (e.value['brand'] ?? '').toString();
         found[alertId(e.key, 'account_error')] = {
           'companyId': e.value['companyId'],
@@ -181,16 +199,23 @@ class AlertService {
         };
         if (!isOpen) {
           if (!daily && e.value['type'] == 'stopped') continue;
+          // Voltou a falhar logo depois de resolver um problema que já tinha "CIENTE":
+          // reabre sem mandar mensagem de novo.
+          final resolvedAt = old?['resolvedAt'];
+          final recentAck = old != null &&
+              old['acked'] == true &&
+              resolvedAt is DateTime &&
+              now.difference(resolvedAt) < const Duration(hours: 24);
           data.addAll({
             'status': 'open',
             'openedAt': now,
             'openedDay': today,
             'resolvedAt': null,
-            'acked': false,
-            'ackedAt': null,
-            'ackedBy': null,
-            'ackedVia': null,
-            'notifyPending': true,
+            'acked': recentAck,
+            'ackedAt': recentAck ? old['ackedAt'] : null,
+            'ackedBy': recentAck ? old['ackedBy'] : null,
+            'ackedVia': recentAck ? old['ackedVia'] : null,
+            'notifyPending': !recentAck,
             'resolvedPending': false,
             'lastNotifyDay': today,
           });
