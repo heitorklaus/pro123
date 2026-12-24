@@ -197,6 +197,19 @@ class ModuleScreenTipsCatalog {
           ),
         ];
 
+      case AppSidebarItem.homologation:
+        return const [
+          TourStep(
+            title: 'Homologação com IA ⚡',
+            description:
+                'Envie RG/CNH, fatura e cotação do kit: a IA preenche o projeto. O engenheiro gera prancha, memorial e formulários da Energisa.',
+            icon: Icons.verified_rounded,
+            iconColor: Color(0xFFF59E0B),
+            badgeText: 'DICA 1 DE 1 • HOMOLOGAÇÃO',
+            badgeColor: Color(0xFFF59E0B),
+          ),
+        ];
+
       case AppSidebarItem.invoices:
         return const [
           TourStep(

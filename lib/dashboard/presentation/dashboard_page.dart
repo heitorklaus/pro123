@@ -44,6 +44,7 @@ import '../../marketing/domain/models/promo_campaign_model.dart';
 import '../../marketing/presentation/master_promo_studio_view.dart';
 import '../../technical_visits/presentation/technical_visits_view.dart';
 import '../../invoices/presentation/invoices_view.dart';
+import '../../homologation/presentation/homologation_view.dart';
 import '../../marketing/presentation/widgets/promo_campaign_display_dialog.dart';
 import '../../solar_credits/data/repositories/solar_credit_repository.dart';
 import '../../solar_credits/domain/models/solar_credit_models.dart';
@@ -244,6 +245,10 @@ class _DashboardPageState extends State<DashboardPage> {
       if (mounted) {
         setState(() {
           _currentUser = user;
+          // Solicitante da homologação só vê o módulo de homologação
+          if (user?.isHomologationRequester == true) {
+            _activeItem = AppSidebarItem.homologation;
+          }
         });
         if (user != null) {
           AppBackgroundController.loadForUser(user.uid);
@@ -472,6 +477,8 @@ class _DashboardPageState extends State<DashboardPage> {
       if (isAdmin)
         mod('mod_notas', 'Notas Fiscais', Icons.receipt_long_rounded,
             const Color(0xFF38BDF8), AppSidebarItem.invoices),
+      mod('mod_homologacao', 'Homologação', Icons.verified_rounded,
+          const Color(0xFFF59E0B), AppSidebarItem.homologation),
       if (isAdmin)
         mod('mod_monitoramento', 'Monitoramento', Icons.solar_power_rounded,
             const Color(0xFFFB923C), AppSidebarItem.monitoring),
@@ -2279,7 +2286,12 @@ class _DashboardPageState extends State<DashboardPage> {
     final canManageUsers = _currentUser?.canManageUsers ?? false;
     final canManageSettings = _currentUser?.canManageSettings ?? false;
 
+    if (_currentUser?.isHomologationRequester == true) {
+      return HomologationView(currentUser: _currentUser);
+    }
     switch (_activeItem) {
+      case AppSidebarItem.homologation:
+        return HomologationView(currentUser: _currentUser);
       case AppSidebarItem.dashboard:
         if (_currentUser?.isSuperAdmin == true) {
           return _SuperAdminMasterDashboard(
