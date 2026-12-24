@@ -622,56 +622,19 @@ class _LoginPageState extends State<LoginPage>
   // LAYOUT EXCLUSIVO DO APP (iOS / ANDROID) — CENTRALIZADO, GLASS + FLARE
   // ─────────────────────────────────────────────────────────────────────────
   Widget _buildNativeAppLayout(Size size) {
+    // Sem scroll: o card fica centralizado e, se a tela for baixa
+    // (celular pequeno ou teclado aberto), diminui para caber inteiro.
     return LayoutBuilder(
       builder: (context, constraints) {
-        return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(22, 16, 22, 64),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: math.max(0, constraints.maxHeight - 80),
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Card de Login translúcido com flare animado no topo
-                    _buildLoginCard(isNativeApp: true),
-                    const SizedBox(height: 22),
-
-                    // Headline institucional
-                    Text(
-                      'Propostas que impressionam. Gestão que pensa com você.',
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.outfit(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                        height: 1.22,
-                        shadows: [
-                          Shadow(
-                            color: Colors.black.withValues(alpha: 0.28),
-                            blurRadius: 12,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Vendas, clientes, propostas e inteligência artificial em um só lugar.',
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.inter(
-                        fontSize: 13.5,
-                        color: const Color(0xFFDBEAFE),
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                ),
+        final cardWidth = math.min(440.0, math.max(0.0, constraints.maxWidth - 32));
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(
+                width: cardWidth,
+                child: _buildLoginCard(isNativeApp: true),
               ),
             ),
           ),
