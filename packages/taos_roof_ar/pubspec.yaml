@@ -1,0 +1,21 @@
+name: taos_roof_ar
+description: Escaneamento de telhado em realidade aumentada (ARCore no Android, ARKit no iOS) para o TAOS CRM.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.taos.roof_ar
+        pluginClass: TaosRoofArPlugin
+      ios:
+        pluginClass: TaosRoofArPlugin

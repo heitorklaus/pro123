@@ -69,7 +69,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Use o Face ID para entrar no TAOS CRM sem digitar a senha.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>O Mavis CRM precisa acessar a câmera para capturar fotos de contas de energia, produtos e documentos.</string>
+	<string>O Mavis CRM precisa acessar a câmera para capturar fotos de contas de energia, produtos e documentos, e para escanear telhados em realidade aumentada.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>O Mavis CRM precisa acessar sua galeria para importar contas de energia, logotipos e imagens de produtos.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

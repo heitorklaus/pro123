@@ -63,6 +63,7 @@ import 'widgets/global_search_dialog.dart';
 import 'widgets/support_chat_fab.dart';
 import 'widgets/super_admin_profit_alert_dialog.dart';
 import '../../solar_designer/presentation/roof_studies_view.dart';
+import '../../roof_scan/presentation/roof_scans_view.dart';
 import '../../solar_designer/domain/models/roof_study_model.dart';
 import '../../monitoring/data/repositories/monitoring_repository.dart';
 import '../../monitoring/presentation/monitoring_view.dart';
@@ -461,6 +462,8 @@ class _DashboardPageState extends State<DashboardPage> {
             const Color(0xFF818CF8), AppSidebarItem.proposals),
       mod('mod_visitas', 'Visitas Técnicas', Icons.engineering_rounded,
           const Color(0xFF22D3EE), AppSidebarItem.technicalVisits),
+      mod('mod_escanear_telhado', 'Escanear Telhado', Icons.view_in_ar_rounded,
+          const Color(0xFFF97316), AppSidebarItem.roofScans),
       if (u?.canViewContracts ?? false)
         mod('mod_contratos', 'Contratos', Icons.history_edu_rounded,
             const Color(0xFFC084FC), AppSidebarItem.contracts),
@@ -2371,6 +2374,8 @@ class _DashboardPageState extends State<DashboardPage> {
             setState(() => _activeItem = AppSidebarItem.proposals);
           },
         );
+      case AppSidebarItem.roofScans:
+        return RoofScansView(currentUser: _currentUser);
       case AppSidebarItem.roofStudies:
         return RoofStudiesView(
           currentUser: _currentUser,

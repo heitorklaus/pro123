@@ -122,6 +122,19 @@ class ModuleScreenTipsCatalog {
           ),
         ];
 
+      case AppSidebarItem.roofScans:
+        return const [
+          TourStep(
+            title: 'Escaneamento de Telhado em RA 📐',
+            description:
+                'No app do celular, caminhe sobre o telhado e marque os cantos de cada água com a câmera. O app desenha a planta 2D com as medidas, que você pode editar.',
+            icon: Icons.view_in_ar_rounded,
+            iconColor: Color(0xFFF97316),
+            badgeText: 'DICA 1 DE 1 • ESCANEAMENTO',
+            badgeColor: Color(0xFFF97316),
+          ),
+        ];
+
       case AppSidebarItem.roofStudies:
         return const [
           TourStep(

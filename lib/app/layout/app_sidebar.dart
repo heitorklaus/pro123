@@ -14,6 +14,7 @@ enum AppSidebarItem {
   proposals,
   technicalVisits,
   roofStudies,
+  roofScans,
   contracts,
   finance,
   invoices,
@@ -205,6 +206,14 @@ class AppSidebar extends StatelessWidget {
                     isCollapsed: isCollapsed,
                     isSelected: activeItem == AppSidebarItem.technicalVisits,
                     onTap: () => onItemSelected(AppSidebarItem.technicalVisits),
+                  ),
+                  const SizedBox(height: 6),
+                  _SidebarMenuItem(
+                    icon: Icons.view_in_ar_rounded,
+                    title: 'Escanear Telhado',
+                    isCollapsed: isCollapsed,
+                    isSelected: activeItem == AppSidebarItem.roofScans,
+                    onTap: () => onItemSelected(AppSidebarItem.roofScans),
                   ),
                   if (canViewContracts) ...[
                     const SizedBox(height: 6),
