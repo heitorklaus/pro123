@@ -18,6 +18,7 @@ enum AppSidebarItem {
   contracts,
   finance,
   invoices,
+  homologation,
   solarCredits,
   monitoring,
   sites,
@@ -67,6 +68,7 @@ class AppSidebar extends StatelessWidget {
     final canViewSolarCredits = UserModel.isMasterEmail(currentUser?.email);
     final canManageUsers = currentUser?.canManageUsers ?? false;
     final canManageSettings = currentUser?.canManageSettings ?? false;
+    final isRequester = currentUser?.isHomologationRequester ?? false;
 
     return ListenableBuilder(
       listenable: Listenable.merge([
@@ -152,6 +154,15 @@ class AppSidebar extends StatelessWidget {
                     headerAction!,
                     const SizedBox(height: 12),
                   ],
+                  if (isRequester) ...[
+                    _SidebarMenuItem(
+                      icon: Icons.verified_rounded,
+                      title: 'Homologação',
+                      isCollapsed: isCollapsed,
+                      isSelected: activeItem == AppSidebarItem.homologation,
+                      onTap: () => onItemSelected(AppSidebarItem.homologation),
+                    ),
+                  ] else ...[
                   _SidebarMenuItem(
                     icon: Icons.dashboard_outlined,
                     title: 'Início',
@@ -243,6 +254,14 @@ class AppSidebar extends StatelessWidget {
                       onTap: () => onItemSelected(AppSidebarItem.invoices),
                     ),
                   ],
+                  const SizedBox(height: 6),
+                  _SidebarMenuItem(
+                      icon: Icons.verified_rounded,
+                      title: 'Homologação',
+                      isCollapsed: isCollapsed,
+                      isSelected: activeItem == AppSidebarItem.homologation,
+                      onTap: () => onItemSelected(AppSidebarItem.homologation),
+                    ),
                   if (currentUser?.isAdmin == true) ...[
                     const SizedBox(height: 6),
                     _SidebarMenuItem(
@@ -314,6 +333,7 @@ class AppSidebar extends StatelessWidget {
                       isSelected: activeItem == AppSidebarItem.settings,
                       onTap: () => onItemSelected(AppSidebarItem.settings),
                     ),
+                  ],
                   ],
                 ],
               ),

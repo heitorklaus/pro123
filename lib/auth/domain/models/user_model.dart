@@ -291,6 +291,9 @@ class UserModel {
   bool get isAdmin => isSuperAdmin || role.toLowerCase() == 'admin';
   bool get isManager => isSuperAdmin || role.toLowerCase() == 'manager' || isAdmin;
   bool get isActive => status == 'active';
+
+  /// Solicitante do módulo de homologação: vê só a Homologação (o admin pode liberar o CRM).
+  bool get isHomologationRequester => role.toLowerCase() == 'solicitante';
   String get effectiveCompanyId => (companyId != null && companyId!.isNotEmpty) ? companyId! : uid;
 
   // Verificações diretas de permissão com respeito estrito às configurações do RBAC (SuperAdmin sempre tem tudo liberado)
