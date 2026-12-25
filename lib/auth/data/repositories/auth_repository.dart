@@ -91,6 +91,7 @@ class AuthRepository {
     } on FirebaseAuthException catch (e) {
       throw Exception(_mapFirebaseAuthError(e.code));
     } catch (e) {
+      if (_isFirestoreCrashed(e)) throw Exception(_firestoreCrashedMessage);
       throw Exception('Erro ao autenticar com Google: $e');
     }
   }
@@ -227,8 +228,7 @@ class AuthRepository {
       final String uid = credential.user!.uid;
       // Garante propagação do token JWT para o cliente Firestore (essencial no Windows C++ SDK)
       await credential.user?.getIdToken(true);
-      await _firestore.disableNetwork();
-      await _firestore.enableNetwork();
+      await _reconnectFirestore();
 
       // Buscar o perfil completo no Firestore com retry caso o token ainda esteja propagando
       final DocumentSnapshot<Map<String, dynamic>> doc =
@@ -292,6 +292,7 @@ class AuthRepository {
     } on FirebaseAuthException catch (e) {
       throw Exception(_mapFirebaseAuthError(e.code));
     } catch (e) {
+      if (_isFirestoreCrashed(e)) throw Exception(_firestoreCrashedMessage);
       throw Exception('Erro ao realizar login: $e');
     }
   }
@@ -303,8 +304,7 @@ class AuthRepository {
       final credential = await _firebaseAuth.signInWithCustomToken(token);
       final String uid = credential.user!.uid;
       await credential.user?.getIdToken(true);
-      await _firestore.disableNetwork();
-      await _firestore.enableNetwork();
+      await _reconnectFirestore();
 
       final doc = await _getUserDocWithAuthRetry(uid);
       if (!doc.exists || doc.data() == null) {
@@ -325,8 +325,26 @@ class AuthRepository {
       return user;
     } on FirebaseAuthException catch (e) {
       throw Exception(_mapFirebaseAuthError(e.code));
+    } catch (e) {
+      if (_isFirestoreCrashed(e)) throw Exception(_firestoreCrashedMessage);
+      rethrow;
     }
   }
+
+  /// Reabre a conexão do Firestore para usar o token novo (necessário no SDK C++ do Windows).
+  /// Na web o SDK já faz isso ao trocar de usuário; repetir aqui disputa com ele e pode
+  /// derrubar o cliente ("INTERNAL ASSERTION FAILED", ID ca9).
+  Future<void> _reconnectFirestore() async {
+    if (kIsWeb) return;
+    await _firestore.disableNetwork();
+    await _firestore.enableNetwork();
+  }
+
+  /// Depois dessa falha interna, o Firestore só volta a funcionar recarregando a página.
+  static bool _isFirestoreCrashed(Object e) =>
+      e.toString().contains('INTERNAL ASSERTION FAILED');
+  static const _firestoreCrashedMessage =
+      'A conexão com o banco falhou. Recarregue a página (F5) e entre novamente.';
 
   Future<DocumentSnapshot<Map<String, dynamic>>> _getUserDocWithAuthRetry(
     String uid,
@@ -337,8 +355,7 @@ class AuthRepository {
       } on FirebaseException catch (e) {
         if (e.code == 'permission-denied' && attempt < 4) {
           await _firebaseAuth.currentUser?.getIdToken(true);
-          await _firestore.disableNetwork();
-          await _firestore.enableNetwork();
+          await _reconnectFirestore();
           await Future.delayed(const Duration(milliseconds: 350));
           continue;
         }
