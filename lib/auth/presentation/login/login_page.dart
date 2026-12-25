@@ -422,27 +422,54 @@ class _LoginPageState extends State<LoginPage>
   // LAYOUT DESKTOP WIDESCREEN (CENA HOLOGRÁFICA: MONITOR SAINDO DO CARD)
   // ─────────────────────────────────────────────────────────────────────────
   Widget _buildDesktopLayout(Size size) {
+    // Altura em que a cena e o card de login cabem inteiros.
+    const designHeight = 780.0;
+    const minScale = 0.7;
+
+    final content = Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        // ── COLUNA 1: BRANDING, HEADLINE & FEATURES ──
+        Expanded(
+          flex: 36,
+          child: _buildLeftBrandColumn(),
+        ),
+
+        const SizedBox(width: 20),
+
+        // ── COLUNA 2: CENA 3D (MONITOR SAINDO DE DENTRO DO CARD DE LOGIN) ──
+        Expanded(
+          flex: 64,
+          child: _buildHolographicScene(),
+        ),
+      ],
+    );
+
     return Center(
       child: Container(
         constraints: const BoxConstraints(maxWidth: 1620),
         padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 20),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            // ── COLUNA 1: BRANDING, HEADLINE & FEATURES ──
-            Expanded(
-              flex: 36,
-              child: _buildLeftBrandColumn(),
-            ),
-
-            const SizedBox(width: 20),
-
-            // ── COLUNA 2: CENA 3D (MONITOR SAINDO DE DENTRO DO CARD DE LOGIN) ──
-            Expanded(
-              flex: 64,
-              child: _buildHolographicScene(),
-            ),
-          ],
+        // Em janelas baixas o conjunto diminui para caber inteiro; abaixo da
+        // escala mínima, para de diminuir e passa a rolar.
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final scale = (constraints.maxHeight / designHeight)
+                .clamp(minScale, 1.0)
+                .toDouble();
+            return SingleChildScrollView(
+              child: SizedBox(
+                width: constraints.maxWidth,
+                height: designHeight * scale,
+                child: FittedBox(
+                  child: SizedBox(
+                    width: constraints.maxWidth / scale,
+                    height: designHeight,
+                    child: content,
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
