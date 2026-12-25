@@ -44,6 +44,7 @@ import '../../marketing/domain/models/promo_campaign_model.dart';
 import '../../marketing/presentation/master_promo_studio_view.dart';
 import '../../technical_visits/presentation/technical_visits_view.dart';
 import '../../invoices/presentation/invoices_view.dart';
+import '../../homologation/data/homologation_release.dart';
 import '../../homologation/presentation/homologation_view.dart';
 import '../../marketing/presentation/widgets/promo_campaign_display_dialog.dart';
 import '../../solar_credits/data/repositories/solar_credit_repository.dart';
@@ -240,7 +241,13 @@ class _DashboardPageState extends State<DashboardPage> {
     });
   }
 
+  void _onHomologationReleaseChanged() {
+    if (mounted) setState(() {});
+  }
+
   void _listenCurrentUser() {
+    HomologationRelease.released.addListener(_onHomologationReleaseChanged);
+    HomologationRelease.start();
     _userSub = _authRepo.getCurrentUserStream().listen((user) {
       if (mounted) {
         setState(() {
@@ -477,8 +484,10 @@ class _DashboardPageState extends State<DashboardPage> {
       if (isAdmin)
         mod('mod_notas', 'Notas Fiscais', Icons.receipt_long_rounded,
             const Color(0xFF38BDF8), AppSidebarItem.invoices),
-      mod('mod_homologacao', 'Homologação', Icons.verified_rounded,
-          const Color(0xFFF59E0B), AppSidebarItem.homologation),
+      if (HomologationRelease.canAccess(_currentUser,
+          released: HomologationRelease.released.value))
+        mod('mod_homologacao', 'Homologação', Icons.verified_rounded,
+            const Color(0xFFF59E0B), AppSidebarItem.homologation),
       if (isAdmin)
         mod('mod_monitoramento', 'Monitoramento', Icons.solar_power_rounded,
             const Color(0xFFFB923C), AppSidebarItem.monitoring),
@@ -503,6 +512,8 @@ class _DashboardPageState extends State<DashboardPage> {
     AppBackgroundController.styleNotifier.removeListener(_onBackgroundChanged);
     AppBackgroundController.opacityNotifier
         .removeListener(_onBackgroundChanged);
+    HomologationRelease.released.removeListener(_onHomologationReleaseChanged);
+    HomologationRelease.stop();
     _plantAlertsSub?.cancel();
     _userSub?.cancel();
     _subscriptionSub?.cancel();

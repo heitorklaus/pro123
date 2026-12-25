@@ -5,15 +5,17 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/utils/file_upload_guard.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../data/homologation_release.dart';
 import '../data/homologation_repository.dart';
 import '../domain/homologation_models.dart';
 import 'project_detail_page.dart';
 import 'project_wizard_page.dart';
 import 'widgets/homolog_ui.dart';
+import 'widgets/release_switch_card.dart';
 
 /// Módulo "Homologação de Projetos" (Energisa / NDU 013).
 ///
-/// - superAdmin: sempre vê tudo.
+/// - superAdmin: sempre vê tudo e decide se o módulo está liberado para os outros ([HomologationRelease]).
 /// - Admin da conta (engenheiro): ativa o teste de 30 dias, recebe projetos, cria solicitantes e gera arquivos.
 /// - Solicitante (ou usuário do CRM da conta): envia projetos e acompanha o status.
 class HomologationView extends StatelessWidget {
@@ -24,6 +26,21 @@ class HomologationView extends StatelessWidget {
   Widget build(BuildContext context) {
     final user = currentUser;
     if (user == null) return const Center(child: CircularProgressIndicator());
+    return ValueListenableBuilder<bool?>(
+      valueListenable: HomologationRelease.released,
+      builder: (context, released, _) {
+        if (HomologationRelease.canAccess(user, released: released)) return _buildModule(user);
+        if (released == null) return const Center(child: CircularProgressIndicator());
+        return const _Message(
+          icon: Icons.lock_clock_rounded,
+          title: 'Homologação indisponível',
+          text: 'Este módulo ainda não foi liberado.',
+        );
+      },
+    );
+  }
+
+  Widget _buildModule(UserModel user) {
     final repo = HomologationRepository.instance;
     return StreamBuilder<HomologationAccess>(
       stream: repo.accessStream(user.effectiveCompanyId),
@@ -308,6 +325,10 @@ class _EngineerHome extends StatelessWidget {
                 label: const Text('Novo projeto'),
               ),
           ]),
+          if (user.isSuperAdmin) ...[
+            ReleaseSwitchCard(user: user),
+            const SizedBox(height: 12),
+          ],
           if (expired)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),

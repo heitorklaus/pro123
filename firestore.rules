@@ -176,35 +176,47 @@ service cloud.firestore {
 
     // ✅ Homologação de projetos (Energisa / NDU 013)
     // Engenheiro = admin da conta. Solicitante vê só os projetos que ele mesmo criou.
+    // Liberação geral: enquanto desligada (ou sem documento), só o superAdmin usa o módulo.
+    match /homologation_settings/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdminUser();
+    }
+    function homologReleased() {
+      return isSuperAdminUser() ||
+        get(/databases/$(database)/documents/homologation_settings/global).data.released == true;
+    }
     function isHomologEngineer(cid) {
-      return isSuperAdminUser() || (isCompanyAdmin() && inMyCompany(cid));
+      return isSuperAdminUser() || (homologReleased() && isCompanyAdmin() && inMyCompany(cid));
+    }
+    function isHomologRequester(project) {
+      return isSignedIn() && project.requesterUid == request.auth.uid && homologReleased();
     }
     match /homologation_engineers/{cid} {
-      allow read: if inMyCompany(cid) || isSuperAdminUser();
+      allow read: if isSuperAdminUser() || (inMyCompany(cid) && homologReleased());
       allow write: if isHomologEngineer(cid);
     }
     match /homologation_projects/{id} {
       allow read: if isHomologEngineer(resource.data.companyId) ||
-        (isSignedIn() && resource.data.requesterUid == request.auth.uid);
+        isHomologRequester(resource.data);
       allow create: if isHomologEngineer(request.resource.data.companyId) ||
         (inMyCompany(request.resource.data.companyId) &&
-         request.resource.data.requesterUid == request.auth.uid &&
+         isHomologRequester(request.resource.data) &&
          request.resource.data.status in ['rascunho', 'enviado'] &&
          request.resource.data.filesReleased == false);
       // Solicitante só mexe enquanto é rascunho ou pendência, e não libera arquivos nem muda status final.
       allow update: if isHomologEngineer(resource.data.companyId) ||
-        (isSignedIn() && resource.data.requesterUid == request.auth.uid &&
+        (isHomologRequester(resource.data) &&
          resource.data.status in ['rascunho', 'pendencia'] &&
          request.resource.data.status in ['rascunho', 'pendencia', 'enviado'] &&
          !request.resource.data.diff(resource.data).affectedKeys().hasAny(
            ['companyId', 'requesterUid', 'filesReleased', 'energisaProtocol', 'statusNote']));
       allow delete: if isHomologEngineer(resource.data.companyId) ||
-        (isSignedIn() && resource.data.requesterUid == request.auth.uid && resource.data.status == 'rascunho');
+        (isHomologRequester(resource.data) && resource.data.status == 'rascunho');
 
       // Link do ZIP liberado: o solicitante só lê se o engenheiro liberou.
       match /private/{doc} {
         allow read: if isHomologEngineer(get(/databases/$(database)/documents/homologation_projects/$(id)).data.companyId) ||
-          (get(/databases/$(database)/documents/homologation_projects/$(id)).data.requesterUid == request.auth.uid &&
+          (isHomologRequester(get(/databases/$(database)/documents/homologation_projects/$(id)).data) &&
            get(/databases/$(database)/documents/homologation_projects/$(id)).data.filesReleased == true);
         allow write: if isHomologEngineer(get(/databases/$(database)/documents/homologation_projects/$(id)).data.companyId);
       }
@@ -220,7 +232,7 @@ service cloud.firestore {
           'nfse_requests', 'nfse_cert_uploads', 'nfse_invoices', 'nfse_certificates',
           'nfse_counters', 'system_secrets', 'nfse_city_config', 'nfse_settings',
           'auth_passkeys', 'auth_devices', 'auth_challenges',
-          'homologation_projects', 'homologation_engineers']);
+          'homologation_projects', 'homologation_engineers', 'homologation_settings']);
     }
   }
 }

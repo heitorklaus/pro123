@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_background.dart';
 import '../theme/app_theme.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../../homologation/data/homologation_release.dart';
 import '../../subscription/data/services/subscription_service.dart';
 import 'sidebar_user_profile_hero.dart';
 
@@ -75,6 +76,7 @@ class AppSidebar extends StatelessWidget {
         AppBackgroundController.styleNotifier,
         AppBackgroundController.opacityNotifier,
         AppTheme.themeModeNotifier,
+        HomologationRelease.released,
       ]),
       builder: (context, child) => AnimatedContainer(
         duration: const Duration(milliseconds: 250),
@@ -254,14 +256,17 @@ class AppSidebar extends StatelessWidget {
                       onTap: () => onItemSelected(AppSidebarItem.invoices),
                     ),
                   ],
-                  const SizedBox(height: 6),
-                  _SidebarMenuItem(
+                  if (HomologationRelease.canAccess(currentUser,
+                      released: HomologationRelease.released.value)) ...[
+                    const SizedBox(height: 6),
+                    _SidebarMenuItem(
                       icon: Icons.verified_rounded,
                       title: 'Homologação',
                       isCollapsed: isCollapsed,
                       isSelected: activeItem == AppSidebarItem.homologation,
                       onTap: () => onItemSelected(AppSidebarItem.homologation),
                     ),
+                  ],
                   if (currentUser?.isAdmin == true) ...[
                     const SizedBox(height: 6),
                     _SidebarMenuItem(
