@@ -26,6 +26,8 @@ server {
         root /usr/share/nginx/html;
         index index.html index.htm;
         try_files $uri $uri/ /index.html;
+        # Confere no servidor se há versão nova antes de usar a cópia do navegador (304 se não mudou).
+        add_header Cache-Control "no-cache";
     }
 
     gzip on;

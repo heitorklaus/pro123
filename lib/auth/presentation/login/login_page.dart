@@ -60,7 +60,14 @@ class _LoginPageState extends State<LoginPage>
   }
 
   Future<void> _checkFaceLogin() async {
-    final ok = await FaceLoginService.canLoginHere();
+    var ok = await FaceLoginService.canLoginHere();
+    // Na web, uma falha passageira na abertura não deve esconder o botão.
+    for (final seconds in kIsWeb ? const [2, 5, 15] : const <int>[]) {
+      if (ok || !mounted) break;
+      await Future<void>.delayed(Duration(seconds: seconds));
+      if (!mounted) return;
+      ok = await FaceLoginService.canLoginHere();
+    }
     final email = await FaceLoginService.enrolledEmailHere();
     if (!mounted) return;
     setState(() {

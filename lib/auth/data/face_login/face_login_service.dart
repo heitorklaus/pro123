@@ -43,13 +43,14 @@ class FaceLoginService {
   static bool? _online;
   static DateTime? _onlineCheckedAt;
 
-  /// O servidor taos-passkey está no ar? (guarda o resultado por 2 minutos)
+  /// O servidor taos-passkey está no ar? Guarda só a resposta positiva, por 2 minutos:
+  /// uma falha passageira não pode esconder o login por rosto.
   static Future<bool> isServiceOnline() async {
     final now = DateTime.now();
-    if (_online != null &&
+    if (_online == true &&
         _onlineCheckedAt != null &&
         now.difference(_onlineCheckedAt!) < const Duration(minutes: 2)) {
-      return _online!;
+      return true;
     }
     try {
       final r = await http
