@@ -18,6 +18,7 @@ import '../data/services/satellite_map_service.dart';
 import '../domain/models/solar_designer_models.dart';
 import '../domain/models/roof_study_model.dart';
 import '../domain/services/brazil_solar_irradiation_service.dart';
+import '../domain/services/solar_generation_service.dart';
 import '../domain/services/solar_shading_engine.dart';
 import '../data/repositories/roof_study_repository.dart';
 import 'widgets/ai_roof_blueprint_dialog.dart';
@@ -278,14 +279,8 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
 
   /// Retorna a rotação do Norte ativo (em radianos) para orientar as sombras e trajetória solar
   double get _activeNorthRotationRadians {
-    if (_backgroundMode == BackgroundLayerMode.dronePhoto &&
-        _droneNorthCompass != null) {
-      return _droneNorthCompass!.rotationRadians;
-    }
-    if (_backgroundMode == BackgroundLayerMode.satellite &&
-        _mapsNorthCompass != null) {
-      return _mapsNorthCompass!.rotationRadians;
-    }
+    // _droneNorthCompass é a bússola em edição nos dois modos; _mapsNorthCompass
+    // é só a cópia guardada ao salvar ou trocar de modo.
     return _droneNorthCompass?.rotationRadians ??
         _mapsNorthCompass?.rotationRadians ??
         0.0;
@@ -541,7 +536,11 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
     final centerM = poly.centroid;
     final newId =
         'arrow_${targetSec.id}_${DateTime.now().millisecondsSinceEpoch}';
-    final newAngle = (targetSec.rotationDegrees * math.pi / 180.0);
+    // Nas águas da I.A. a seta já nasce na queda real; nas demais, segue a
+    // rotação da água e o usuário ajusta.
+    final newAngle =
+        SolarGenerationService.fallAngleRadians(targetSec, _droneArrows) ??
+            (targetSec.rotationDegrees * math.pi / 180.0);
 
     final newArrow = DroneRoofArrow(
       id: newId,
@@ -592,6 +591,14 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
     });
   }
 
+  /// Rotação da água equivalente à seta. Nas águas da I.A. as placas ficam a
+  /// 90° da queda.
+  double _sectionRotationForArrow(RoofSection section, double arrowRadians) {
+    final degrees =
+        arrowRadians * 180.0 / math.pi + (section.isAiGenerated ? 90.0 : 0.0);
+    return degrees % 360.0;
+  }
+
   void _updateArrowRotation(int idx, double newAngle) {
     if (idx < 0 || idx >= _droneArrows.length) return;
     final arrow = _droneArrows[idx];
@@ -602,7 +609,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
       if (arrow.sectionId != null) {
         final sIdx = _sections.indexWhere((s) => s.id == arrow.sectionId);
         if (sIdx != -1) {
-          final deg = (((newAngle * 180.0 / math.pi) % 360) + 360) % 360;
+          final deg = _sectionRotationForArrow(_sections[sIdx], newAngle);
           _sections[sIdx] = _sections[sIdx].copyWith(rotationDegrees: deg);
         }
       }
@@ -946,6 +953,24 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
     });
   }
 
+  /// Ajusta CEP, estado e irradiação ao endereço encontrado na busca do mapa.
+  void _applyIrradiationForSearch(String query, String address) {
+    final cep = BrazilSolarIrradiationService.extractCep(query) ??
+        BrazilSolarIrradiationService.extractCep(address);
+    final uf = BrazilSolarIrradiationService.extractUfFromAddress(address) ??
+        (cep != null
+            ? BrazilSolarIrradiationService.extractUfFromCep(cep)
+            : null);
+    if (uf == null) return;
+
+    final solarData = BrazilSolarIrradiationService.getIrradiationData(uf: uf);
+    _cepController.text = cep ?? '';
+    _resolvedState = solarData.uf;
+    _resolvedRegion = solarData.region;
+    _dailyHsp = solarData.averageDailyHsp;
+    _hspController.text = _dailyHsp.toStringAsFixed(2);
+  }
+
   /// Calcula a qualificação de orientação solar para cada seção de telhado
   /// REGRA CRÍTICA: Se o conjunto/seção AINDA NÃO POSSUI SETA DE QUEDA, NÃO gera qualificação!
   /// As placas permanecem na textura fotorrealista natural, sem porcentagem e sem filtro colorido.
@@ -953,39 +978,18 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
     final Map<String, SolarOrientationEfficiency> result = {};
 
     // Vetor que aponta para a ponta vermelha do Norte na tela
-    final Offset vNorth = _droneNorthCompass != null
-        ? Offset(math.sin(_droneNorthCompass!.rotationRadians),
-            -math.cos(_droneNorthCompass!.rotationRadians))
-        : const Offset(0.0, -1.0); // Topo do canvas por padrão
+    final north = _activeNorthRotationRadians;
+    final Offset vNorth = Offset(math.sin(north), -math.cos(north));
 
-    // Simulação de sombreamento real do dia inteiro (já considera edificações
-    // mais altas e a rotação do Norte) — usada pra corrigir a % de
-    // orientação com o quanto de sombra a água realmente recebe.
-    final shadingSim = SolarShadingEngine.simulateFullDay(
-      sections: _sections,
-      currentHour: _currentSimulationHour,
-      latitude: _latitude,
-      northRotationRadians: _activeNorthRotationRadians,
-      dayOfYear: _selectedDayOfYear,
-    );
+    // Sombra média do ano (edificações mais altas + rotação do Norte), a mesma
+    // usada na geração mensal.
+    final shadingFactors = _generationEstimate.sectionShadingFactors;
 
     SolarOrientationEfficiency blendWithShading(
         SolarOrientationEfficiency base, RoofSection sec) {
-      final activeMods = sec.modules.where((m) => !m.isExcluded);
-      if (activeMods.isEmpty) return base; // sem placas ainda: sem correção
+      final shadingFactor = shadingFactors[sec.id];
+      if (shadingFactor == null) return base; // sem placas ainda: sem correção
 
-      double sum = 0.0;
-      int count = 0;
-      for (final mod in activeMods) {
-        final pct = shadingSim.moduleDailySunPercentage[mod.id];
-        if (pct != null) {
-          sum += pct / 100.0;
-          count++;
-        }
-      }
-      if (count == 0) return base;
-
-      final shadingFactor = (sum / count).clamp(0.0, 1.0);
       final combinedFactor =
           (base.efficiencyFactor * shadingFactor).clamp(0.0, 1.0);
 
@@ -1058,46 +1062,62 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
     return result;
   }
 
-  /// Calcula a geração mensal estimada em kWh consolidada
-  /// Fórmula: HSP × Potência (kWp) × 30 dias × 0.75 (PR) × Fator de Orientação Angular
-  double _calculateTotalEstimatedGenerationKwh() {
-    final efficiencies = _calculateSectionEfficiencies();
-    double totalGen = 0.0;
-    int totalActiveModules = 0;
+  int? _generationCacheKey;
+  SolarGenerationEstimate? _generationCache;
 
-    if (_sections.isNotEmpty) {
-      for (final sec in _sections) {
-        final activeCount = sec.modules.where((m) => !m.isExcluded).length;
-        if (activeCount == 0) continue;
-        final kwp = (activeCount * sec.moduleSpec.watts) / 1000.0;
-        final eff = efficiencies[sec.id]?.efficiencyFactor ?? 1.0;
-        totalGen += BrazilSolarIrradiationService.calculateMonthlyGenerationKwh(
-          dailyHsp: _dailyHsp,
-          totalKwp: kwp,
-          performanceRatio: 0.75,
-          efficiencyFactor: eff,
-        );
-        totalActiveModules += activeCount;
-      }
-    }
-
-    if (totalActiveModules == 0 && _modules.isNotEmpty) {
-      final activeCount = _modules.where((m) => !m.isExcluded).length;
-      final kwp = (activeCount * _selectedModule.watts) / 1000.0;
-      final activeSecId =
-          _sections.isNotEmpty && _activeSectionIndex < _sections.length
-              ? _sections[_activeSectionIndex].id
-              : 'active';
-      final eff = efficiencies[activeSecId]?.efficiencyFactor ?? 1.0;
-      totalGen = BrazilSolarIrradiationService.calculateMonthlyGenerationKwh(
+  /// Geração estimada com orientação e sombra. A tela consulta várias vezes por
+  /// quadro, então só recalcula quando algo que afeta o resultado muda.
+  SolarGenerationEstimate get _generationEstimate {
+    final key = Object.hashAll([
+      _dailyHsp,
+      _latitude,
+      _activeNorthRotationRadians,
+      _resolvedState,
+      for (final a in _droneArrows) ...[a.sectionId, a.rotationRadians],
+      for (final s in _sections) ...[
+        s.id,
+        s.baseHeightMeters,
+        s.peakHeightMeters,
+        s.tiltDegrees,
+        s.rotationDegrees,
+        s.isBuildingObstacle,
+        s.moduleSpec.watts,
+        for (final v in s.vertices) ...[v.x, v.y],
+        for (final m in s.modules) ...[
+          m.isExcluded,
+          m.center.x,
+          m.center.y,
+          for (final c in m.getCorners()) ...[c.x, c.y],
+        ],
+      ],
+    ]);
+    if (_generationCache == null || _generationCacheKey != key) {
+      _generationCacheKey = key;
+      _generationCache = SolarGenerationService.estimate(
+        sections: _sections,
+        arrows: _droneArrows,
         dailyHsp: _dailyHsp,
-        totalKwp: kwp,
-        performanceRatio: 0.75,
-        efficiencyFactor: eff,
+        latitude: _latitude,
+        northRotationRadians: _activeNorthRotationRadians,
+        uf: _resolvedState,
+        cep: _cepController.text,
       );
     }
+    return _generationCache!;
+  }
 
-    return totalGen;
+  /// Geração mensal estimada em kWh:
+  /// HSP × Potência (kWp) × 30 dias × 0.75 (PR) × orientação × sombra
+  double _calculateTotalEstimatedGenerationKwh() {
+    final monthlyKwh = _generationEstimate.monthlyKwh;
+    if (monthlyKwh > 0 || _modules.isEmpty) return monthlyKwh;
+
+    // Placas ainda não gravadas em nenhuma água: sem orientação nem sombra.
+    final activeCount = _modules.where((m) => !m.isExcluded).length;
+    return BrazilSolarIrradiationService.calculateMonthlyGenerationKwh(
+      dailyHsp: _dailyHsp,
+      totalKwp: (activeCount * _selectedModule.watts) / 1000.0,
+    );
   }
 
   /// Baixa a foto do drone salva na nuvem (Firebase Storage ou URL externa)
@@ -4039,6 +4059,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
         _latitude = coord.latitude;
         _longitude = coord.longitude;
         _currentAddress = coord.formattedAddress;
+        _applyIrradiationForSearch(query, coord.formattedAddress);
         _panOffsetX = 0.0;
         _panOffsetY = 0.0;
         _zoom = 18.0;
@@ -6031,8 +6052,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
     final totalKwp = totalWatts > 0
         ? (totalWatts / 1000.0)
         : ModuleLayoutEngine.calculateTotalKwp(_modules, _selectedModule);
-    final estimatedKwh =
-        ModuleLayoutEngine.estimateMonthlyGenerationKwh(totalKwp);
+    final estimatedKwh = _calculateTotalEstimatedGenerationKwh();
     final totalRoofArea =
         _sections.fold<double>(0.0, (total, s) => total + s.areaM2);
 
@@ -6120,7 +6140,7 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
     }
 
     final consolidatedKwp = consolidatedWatts / 1000.0;
-    final consolidatedMonthlyKwh = consolidatedKwp * 130.0;
+    final consolidatedMonthlyKwh = _calculateTotalEstimatedGenerationKwh();
 
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
@@ -6716,10 +6736,8 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
                   final sIdx =
                       _sections.indexWhere((s) => s.id == arrow.sectionId);
                   if (sIdx != -1) {
-                    final deg =
-                        (((arrow.rotationRadians * 180.0 / math.pi) % 360) +
-                                360) %
-                            360;
+                    final deg = _sectionRotationForArrow(
+                        _sections[sIdx], arrow.rotationRadians);
                     _sections[sIdx] =
                         _sections[sIdx].copyWith(rotationDegrees: deg);
                   }
@@ -8806,18 +8824,13 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
                           builder: (ctx) {
                             final estimatedKwh =
                                 _calculateTotalEstimatedGenerationKwh();
-                            final effs = _calculateSectionEfficiencies();
-                            final bool hasDrop = effs.isNotEmpty;
-
-                            double sumEff = 0.0;
-                            int countEff = 0;
-                            for (final e in effs.values) {
-                              sumEff += e.efficiencyFactor;
-                              countEff++;
-                            }
-                            final avgEffPct = countEff > 0
-                                ? ((sumEff / countEff) * 100).round()
-                                : 100;
+                            final estimate = _generationEstimate;
+                            final bool hasDrop =
+                                estimate.sectionsWithoutFall == 0;
+                            final bool hasShade =
+                                estimate.shadingLossPercentage >= 0.05;
+                            final avgEffPct =
+                                (estimate.totalFactor * 100).round();
 
                             return Container(
                               padding: const EdgeInsets.all(12),
@@ -8936,13 +8949,35 @@ class _SolarRoofDesignerDialogState extends State<SolarRoofDesignerDialog> {
                                   const SizedBox(height: 6),
                                   Text(
                                     hasDrop
-                                        ? '$_dailyHsp HSP × ${totalKwp.toStringAsFixed(2)} kWp × 30d × 0.75 × ${(avgEffPct / 100).toStringAsFixed(2)} (Fator Angular)'
-                                        : '$_dailyHsp HSP × ${totalKwp.toStringAsFixed(2)} kWp × 30d × 0.75 (Adicione a queda para qualificar)',
+                                        ? '$_dailyHsp HSP × ${totalKwp.toStringAsFixed(2)} kWp × 30d × 0.75 × ${estimate.orientationFactor.toStringAsFixed(2)} (orientação) × ${estimate.shadingFactor.toStringAsFixed(2)} (sol)'
+                                        : '$_dailyHsp HSP × ${totalKwp.toStringAsFixed(2)} kWp × 30d × 0.75 × ${estimate.shadingFactor.toStringAsFixed(2)} (sol) • Adicione a queda para qualificar',
                                     style: GoogleFonts.inter(
                                       fontSize: 9.5,
                                       color: const Color(0xFF64748B),
                                     ),
                                   ),
+                                  if (hasShade) ...[
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.wb_shade_rounded,
+                                          size: 13,
+                                          color: Color(0xFFF59E0B),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Expanded(
+                                          child: Text(
+                                            'Sombra: -${estimate.shadingLossPercentage.toStringAsFixed(1)}% na média do ano (sem sombra: ${estimate.unshadedMonthlyKwh.toStringAsFixed(0)} kWh/mês)',
+                                            style: GoogleFonts.inter(
+                                              fontSize: 9.5,
+                                              color: const Color(0xFFF59E0B),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                   if (!hasDrop) ...[
                                     const SizedBox(height: 6),
                                     Row(

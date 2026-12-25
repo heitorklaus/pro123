@@ -1815,6 +1815,7 @@ class _SatelliteRoofCanvasState extends State<SatelliteRoofCanvas> {
                           sectionEfficiencies: widget.sectionEfficiencies,
                           activeSectionEfficiency: widget.activeSectionEfficiency,
                           currentSimulationHour: widget.currentSimulationHour,
+                          latitude: widget.latitude,
                           dayOfYear: widget.dayOfYear,
                           hideSunPath: widget.hideSunPath,
                           moduleShadingStatuses: widget.moduleShadingStatuses,
@@ -4331,6 +4332,7 @@ class _RoofOverlayPainter extends CustomPainter {
   final Map<String, SolarOrientationEfficiency> sectionEfficiencies;
   final SolarOrientationEfficiency? activeSectionEfficiency;
   final double currentSimulationHour;
+  final double latitude;
   final int dayOfYear;
   final bool hideSunPath;
   final Map<String, ModuleShadingStatus> moduleShadingStatuses;
@@ -4372,6 +4374,7 @@ class _RoofOverlayPainter extends CustomPainter {
     this.sectionEfficiencies = const {},
     this.activeSectionEfficiency,
     this.currentSimulationHour = 12.0,
+    required this.latitude,
     this.dayOfYear = 172,
     this.hideSunPath = false,
     this.moduleShadingStatuses = const {},
@@ -4396,6 +4399,7 @@ class _RoofOverlayPainter extends CustomPainter {
     // ── 0. DESENHO DAS MANCHAS DE SOMBRA PROJETADAS (SOL & ALTURAS) ──────────
     final sunPos = SolarShadingEngine.calculateSunPosition(
       hourOfDay: currentSimulationHour,
+      latitude: latitude,
       dayOfYear: dayOfYear,
     );
     if (sunPos.isSunUp && sunPos.elevationDegrees > 2.0) {
@@ -5170,6 +5174,7 @@ class _RoofOverlayPainter extends CustomPainter {
       final sampleHour = 6.0 + t * 12.0;
       final sampleSun = SolarShadingEngine.calculateSunPosition(
         hourOfDay: sampleHour,
+        latitude: latitude,
         dayOfYear: dayOfYear,
       );
       final p = sunDialPosition(sampleSun.azimuthDegrees, sampleSun.elevationDegrees);

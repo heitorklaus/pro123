@@ -141,6 +141,36 @@ class BrazilSolarIrradiationService {
     return dailyHsp * totalKwp * 30.0 * performanceRatio * efficiencyFactor;
   }
 
+  /// Fator de geração pelo desvio em relação ao Norte (0° a 180°).
+  /// Interpola entre os valores de referência para que qualquer giro do Norte
+  /// altere a geração, sem saltos de uma faixa para a outra.
+  static double orientationFactor(double angleFromNorth,
+      {required bool isTropical}) {
+    final reference = isTropical
+        ? const [1.0, 0.98, 0.88, 0.78, 0.68]
+        : const [1.0, 0.95, 0.82, 0.70, 0.58];
+    final position = angleFromNorth.clamp(0.0, 180.0) / 45.0;
+    final index = math.min(position.floor(), reference.length - 2);
+    return reference[index] +
+        (reference[index + 1] - reference[index]) * (position - index);
+  }
+
+  /// CEP contido em um texto livre (endereço ou busca), ou null.
+  static String? extractCep(String text) =>
+      RegExp(r'(?<!\d)\d{5}-?\d{3}(?!\d)').firstMatch(text)?.group(0);
+
+  /// UF a partir do nome do estado em um endereço separado por vírgulas.
+  /// Lê do fim para o começo, pois o estado vem depois da cidade.
+  static String? extractUfFromAddress(String address) {
+    for (final part in address.split(',').reversed) {
+      final name = part.trim().toLowerCase();
+      for (final data in stateData.values) {
+        if (data.stateName.toLowerCase() == name) return data.uf;
+      }
+    }
+    return null;
+  }
+
   /// Algoritmo de Qualificação de Orientação Solar
   /// Avalia a queda do telhado em relação ao Norte real e pondera de acordo com a Região/Latitude
   static SolarOrientationEfficiency evaluateOrientation({
@@ -170,7 +200,7 @@ class BrazilSolarIrradiationService {
     // No Sul/Sudeste (latitudes -20° a -30°), o sol de inverno é baixo ao norte e o Sul perde muito (~55-62%).
     final isTropical = solarData.region == 'Norte' || solarData.region == 'Nordeste';
 
-    double factor;
+    final factor = orientationFactor(angleFromNorth, isTropical: isTropical);
     Color color;
     Color overlayColor;
     String classification;
@@ -178,21 +208,18 @@ class BrazilSolarIrradiationService {
 
     if (angleFromNorth <= 25.0) {
       // 🟢 NORTE EXATO (Ápice solar no Hemisfério Sul)
-      factor = 1.0;
       color = const Color(0xFF10B981); // Emerald
       overlayColor = const Color(0xFF10B981).withValues(alpha: 0.36);
       classification = 'Excelente (Norte)';
       desc = 'Aproveitamento solar máximo no Brasil. Perfeita para alta produção.';
     } else if (angleFromNorth <= 55.0) {
       // 🟢 NORDESTE / NOROESTE
-      factor = isTropical ? 0.98 : 0.95;
       color = const Color(0xFF059669); // Darker emerald
       overlayColor = const Color(0xFF10B981).withValues(alpha: 0.32);
       classification = diff < 180.0 ? 'Ótima (Nordeste)' : 'Ótima (Noroeste)';
       desc = 'Excelente aproveitamento anual com mínimas perdas angulares.';
     } else if (angleFromNorth <= 115.0) {
       // 🔵 LESTE OU OESTE (Sol da manhã ou da tarde)
-      factor = isTropical ? 0.88 : 0.82;
       color = const Color(0xFF2563EB); // Royal Blue
       overlayColor = const Color(0xFF3B82F6).withValues(alpha: 0.32);
       final isEast = diff <= 180.0;
@@ -202,14 +229,12 @@ class BrazilSolarIrradiationService {
           : 'Pico de geração vespertino. Excelente para horário de ar-condicionado.';
     } else if (angleFromNorth <= 150.0) {
       // 🟡 SUDESTE OU SUDOESTE
-      factor = isTropical ? 0.78 : 0.70;
       color = const Color(0xFFF59E0B); // Amber
       overlayColor = const Color(0xFFF59E0B).withValues(alpha: 0.34);
       classification = diff <= 180.0 ? 'Regular (Sudeste)' : 'Regular (Sudoeste)';
       desc = 'Aproveitamento moderado. Recomendado compensar com mais placas.';
     } else {
       // 🔴 SUL (Desfavorável no Hemisfério Sul)
-      factor = isTropical ? 0.68 : 0.58;
       color = const Color(0xFFEF4444); // Red
       overlayColor = const Color(0xFFEF4444).withValues(alpha: 0.36);
       classification = 'Desfavorável (Sul)';
@@ -284,27 +309,24 @@ class BrazilSolarIrradiationService {
     final isTropical =
         solarData.region == 'Norte' || solarData.region == 'Nordeste';
 
-    double factor;
+    final factor = orientationFactor(angleFromNorth, isTropical: isTropical);
     Color color;
     Color overlayColor;
     String classification;
     String desc;
 
     if (angleFromNorth <= 25.0) {
-      factor = 1.0;
       color = const Color(0xFF10B981);
       overlayColor = const Color(0xFF10B981).withValues(alpha: 0.36);
       classification = 'Excelente (Norte)';
       desc =
           'Aproveitamento solar máximo no Brasil. Perfeita para alta produção.';
     } else if (angleFromNorth <= 55.0) {
-      factor = isTropical ? 0.98 : 0.95;
       color = const Color(0xFF059669);
       overlayColor = const Color(0xFF10B981).withValues(alpha: 0.32);
       classification = diff < 180.0 ? 'Ótima (Nordeste)' : 'Ótima (Noroeste)';
       desc = 'Excelente aproveitamento anual com mínimas perdas angulares.';
     } else if (angleFromNorth <= 115.0) {
-      factor = isTropical ? 0.88 : 0.82;
       color = const Color(0xFF2563EB);
       overlayColor = const Color(0xFF3B82F6).withValues(alpha: 0.32);
       final isEast = diff <= 180.0;
@@ -314,14 +336,12 @@ class BrazilSolarIrradiationService {
           ? 'Pico de geração matutino. Ideal para consumo residencial diurno.'
           : 'Pico de geração vespertino. Excelente para horário de ar-condicionado.';
     } else if (angleFromNorth <= 150.0) {
-      factor = isTropical ? 0.78 : 0.70;
       color = const Color(0xFFF59E0B);
       overlayColor = const Color(0xFFF59E0B).withValues(alpha: 0.34);
       classification =
           diff <= 180.0 ? 'Regular (Sudeste)' : 'Regular (Sudoeste)';
       desc = 'Aproveitamento moderado. Recomendado compensar com mais placas.';
     } else {
-      factor = isTropical ? 0.68 : 0.58;
       color = const Color(0xFFEF4444);
       overlayColor = const Color(0xFFEF4444).withValues(alpha: 0.36);
       classification = 'Desfavorável (Sul)';
