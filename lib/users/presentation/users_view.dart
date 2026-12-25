@@ -138,25 +138,12 @@ class _TableViewState extends State<_TableView> {
       return;
     }
 
-    if (PlanCostPolicy.isUnlimitedTier(user.aiPlanTier)) {
-      widget.onAddNewUser();
-      return;
-    }
-
-    final cid = user.effectiveCompanyId;
-    final maxSellers = await SystemSettingsService.getCompanyMaxSellers(cid);
-    final sellersCount = currentUsers.where((u) => !u.isAdmin && !u.isSuperAdmin).length;
-
-    if (sellersCount >= maxSellers) {
-      if (mounted) {
-        SystemSettingsService.showSellerLimitExceededDialog(
-          context,
-          limit: maxSellers,
-          companyName: user.name,
-        );
-      }
-      return;
-    }
+    final hasSlot = await SystemSettingsService.ensureSellerSlot(
+      context,
+      admin: user,
+      companyUsers: currentUsers,
+    );
+    if (!hasSlot || !mounted) return;
 
     widget.onAddNewUser();
   }

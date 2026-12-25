@@ -182,9 +182,15 @@ class HomologationRepository {
       .where('companyId', isEqualTo: companyId)
       .snapshots()
       .map((s) => s.docs
+          .where((d) => isRequester(d.data()))
           .map((d) => UserModel.fromMap(d.data(), d.id))
-          .where((u) => u.role.toLowerCase() == solicitanteRole)
           .toList());
+
+  /// Solicitante atual ou que já teve o CRM liberado (e não virou admin).
+  static bool isRequester(Map<String, dynamic> user) {
+    final u = UserModel.fromMap(user, '');
+    return u.isHomologationRequester || (user['homologationRequester'] == true && !u.isAdmin);
+  }
 
   /// Cria o login do solicitante sem desconectar o engenheiro (usa um app Firebase secundário).
   Future<void> createRequester({

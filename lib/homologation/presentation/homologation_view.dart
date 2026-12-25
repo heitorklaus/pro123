@@ -5,6 +5,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/utils/file_upload_guard.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../../settings/data/services/system_settings_service.dart';
 import '../data/homologation_release.dart';
 import '../data/homologation_repository.dart';
 import '../domain/homologation_models.dart';
@@ -12,6 +13,7 @@ import 'project_detail_page.dart';
 import 'project_wizard_page.dart';
 import 'widgets/homolog_ui.dart';
 import 'widgets/release_switch_card.dart';
+import 'widgets/requester_card.dart';
 
 /// Módulo "Homologação de Projetos" (Energisa / NDU 013).
 ///
@@ -459,32 +461,13 @@ class _RequestersTab extends StatelessWidget {
               for (final u in list)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: HomologCard(
-                    child: Row(children: [
-                      CircleAvatar(child: Text(u.name.isEmpty ? '?' : u.name[0].toUpperCase())),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(u.name, style: AppTheme.font(fontSize: 14, fontWeight: FontWeight.w700, color: p.text)),
-                          Text('${u.email}${u.isActive ? '' : ' • bloqueado'}',
-                              style: AppTheme.font(fontSize: 12, color: p.textSec)),
-                        ]),
-                      ),
-                      PopupMenuButton<String>(
-                        onSelected: (v) async {
-                          try {
-                            if (v == 'crm') await repo.setRequesterCrmAccess(u, true);
-                            if (v == 'block') await repo.setRequesterStatus(u, !u.isActive);
-                          } catch (e) {
-                            if (context.mounted) snack(context, 'Erro: $e', error: true);
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(value: 'crm', child: Text('Liberar o CRM completo')),
-                          PopupMenuItem(value: 'block', child: Text(u.isActive ? 'Bloquear acesso' : 'Desbloquear')),
-                        ],
-                      ),
-                    ]),
+                  child: RequesterCard(
+                    requester: u,
+                    onSetCrmAccess: (crm) async {
+                      if (crm && !await SystemSettingsService.ensureSellerSlot(context, admin: user)) return;
+                      await repo.setRequesterCrmAccess(u, crm);
+                    },
+                    onToggleBlocked: () => repo.setRequesterStatus(u, !u.isActive),
                   ),
                 ),
             ]);

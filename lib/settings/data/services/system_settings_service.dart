@@ -123,6 +123,36 @@ class SystemSettingsService {
     }
   }
 
+  /// Vagas de vendedor ocupadas. Admins e solicitantes da homologação não ocupam vaga.
+  static int countSellers(Iterable<UserModel> users) =>
+      users.where((u) => !u.isAdmin && !u.isHomologationRequester).length;
+
+  /// Há vaga de vendedor na conta de [admin]? Se não houver, mostra o aviso de limite.
+  /// [companyUsers] evita nova leitura quando a lista já está carregada.
+  static Future<bool> ensureSellerSlot(
+    BuildContext context, {
+    required UserModel admin,
+    Iterable<UserModel>? companyUsers,
+  }) async {
+    if (admin.isSuperAdmin || PlanCostPolicy.isUnlimitedTier(admin.aiPlanTier)) {
+      return true;
+    }
+    final cid = admin.effectiveCompanyId;
+    final users = companyUsers ??
+        (await FirebaseFirestore.instance
+                .collection('users')
+                .where('companyId', isEqualTo: cid)
+                .get())
+            .docs
+            .map((d) => UserModel.fromMap(d.data(), d.id));
+    final limit = await getCompanyMaxSellers(cid);
+    if (countSellers(users) < limit) return true;
+    if (context.mounted) {
+      showSellerLimitExceededDialog(context, limit: limit, companyName: admin.name);
+    }
+    return false;
+  }
+
   /// Retorna a cota diária efetiva de análises de IA para um usuário específico
   static Future<int> getEffectiveDailyAiQuota(UserModel user) async {
     if (user.isSuperAdmin) return 999999;

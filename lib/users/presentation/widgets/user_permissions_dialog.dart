@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../auth/data/repositories/auth_repository.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../settings/data/services/system_settings_service.dart';
 
 /// Modal de Configuração de Permissões e Controle de Acesso (RBAC)
 class UserPermissionsDialog extends StatefulWidget {
@@ -122,6 +123,16 @@ class _UserPermissionsDialogState extends State<UserPermissionsDialog> {
         manageSettings: _manageSettings,
         manageUsers: _manageUsers,
       );
+
+      // Tirar alguém de solicitante ocupa uma vaga de vendedor do plano.
+      if (widget.user.isHomologationRequester && _role.toLowerCase() != 'solicitante') {
+        final admin = await widget.authRepository.getCurrentUser();
+        if (!mounted) return;
+        if (admin == null || !await SystemSettingsService.ensureSellerSlot(context, admin: admin)) {
+          if (mounted) setState(() => _isSaving = false);
+          return;
+        }
+      }
 
       await widget.authRepository.updateUserRole(
         widget.user.uid,
